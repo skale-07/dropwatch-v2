@@ -162,9 +162,10 @@ missing alert. The value is read case-insensitively and may be `true`, `1`,
 | Variables | `DROPWATCH_LIVE` | `true` to deliver alerts on schedule |
 | Variables | `NETLIFY_SITE_ID` | optional; the site's API ID |
 
-Both tabs live under **Settings → Secrets and variables → Actions**. A
-variable put in the Secrets tab is *not* readable as `vars.*`, so the run
-stays in dry-run mode; the run summary is what tells you.
+Both tabs live under **Settings → Secrets and variables → Actions**.
+`DROPWATCH_LIVE` and `NETLIFY_SITE_ID` are read from either tab, so putting
+one in Secrets by mistake still works; the names must match exactly. The run
+summary names anything it found empty.
 
 To create a Netlify token: open <https://app.netlify.com>, click your avatar
 (top right) → **User settings** → **Applications** → **Personal access
