@@ -137,10 +137,22 @@ Exit codes: `0` success, `1` runtime failure, `2` configuration or usage error.
 
 ## Schedule
 
-`.github/workflows/scan.yml` runs hourly (`17 * * * *`) and on demand. It is
+`.github/workflows/scan.yml` runs at `:17` and `:47` and on demand. It is
 **the only recurring scheduler in this project** — do not add a second cron
 workflow or a Claude Code Cloud schedule as well, or every commit would be
 processed twice.
+
+Two attempts an hour are one scheduler, not two. GitHub delays and silently
+drops scheduled runs, and on this repository it honoured one slot in twelve on
+the first day; a second attempt halves the gap when a slot is dropped. The
+`dropwatch-scan` concurrency group and the SQLite run lock keep two runs from
+overlapping, and a run whose sources are all unchanged finishes in seconds.
+
+A run costs about 45 seconds, billed as one minute, so two an hour is roughly
+1,400 minutes a month against the 2,000 that GitHub Free includes for a
+private repository — and the `tests` workflow draws on the same allowance.
+Check **Settings → Billing → Plans and usage** before adding a third. A public
+repository has no such ceiling.
 
 Scheduled runs stay in dry-run mode until you set the repository variable
 `DROPWATCH_LIVE=true`. A manual run can request live delivery from the
