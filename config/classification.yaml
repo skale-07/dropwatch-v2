@@ -1,0 +1,199 @@
+# Deterministic role classification.
+#
+# A listing is kept only when it is (a) an internship/co-op by title or source
+# context, (b) matched by one category's include patterns, and (c) not matched
+# by any exclude pattern. Patterns are case-insensitive regular expressions
+# evaluated against the normalized title (and, where noted, the source
+# category hint).
+#
+# Patterns are intentionally anchored on role nouns. A bare "AI", "data" or
+# "technology" in a title never qualifies on its own (spec §4).
+
+internship_markers:
+  - "\\bintern(ship)?s?\\b"
+  - "\\bco-?op\\b"
+  - "\\bsummer analyst\\b"
+  - "\\bindustrial placement\\b"
+  - "\\bplacement (student|year)\\b"
+  - "\\bapprentice(ship)?\\b"
+
+# Titles that look like internships but are full-time / new-grad roles.
+not_internship:
+  - "\\bnew grad(uate)?\\b"
+  - "\\bentry[- ]level\\b"
+  - "\\bfull[- ]time\\b"
+  - "\\bintern(ship)? (manager|supervisor|coordinator|recruiter)\\b"
+  - "\\b(senior|staff|principal|lead|director)\\b"
+  - "\\bexperienced hire\\b"
+  - "\\bmanages? interns\\b"
+  - "\\bintern program (manager|lead)\\b"
+
+categories:
+  software_engineering:
+    label: "Software Engineering"
+    include:
+      - "\\bsoftware (engineer(ing)?|developer|development)\\b"
+      - "\\bsde\\b"
+      - "\\bswe\\b"
+      - "\\bfull[- ]?stack\\b"
+      - "\\bfront[- ]?end (engineer|developer|software)\\b"
+      - "\\bback[- ]?end (engineer|developer|software)\\b"
+      - "\\bproduct engineer\\b"
+      - "\\bsystems? (software )?engineer\\b"
+      - "\\bembedded (software|systems) engineer\\b"
+      - "\\bfirmware engineer\\b"
+      - "\\bdeveloper (tools|productivity|experience)\\b"
+      - "\\bcompiler engineer\\b"
+      - "\\bmobile (engineer|developer)\\b"
+      - "\\b(ios|android) (engineer|developer)\\b"
+      - "\\bapplication developer\\b"
+      - "\\bprogrammer\\b"
+      - "\\bsecurity engineer\\b"
+      - "\\bsoftware\\b.*\\b(intern|co-?op)\\b"
+      - "\\b(engineering|developer) (intern(ship)?|co-?op)\\b.*\\bsoftware\\b"
+  forward_deployed:
+    label: "Forward Deployed Engineering"
+    include:
+      - "\\bforward deployed\\b"
+      - "\\bdeployment (strategist|engineer)\\b"
+      - "\\bsolutions engineer\\b"
+      - "\\bimplementation engineer\\b"
+      - "\\bfield engineer\\b"
+      - "\\bfde\\b"
+    requires_engineering_context: true
+  infrastructure:
+    label: "Infrastructure & Platform"
+    include:
+      - "\\binfrastructure engineer(ing)?\\b"
+      - "\\bplatform engineer(ing)?\\b"
+      - "\\bsite reliability\\b"
+      - "\\bsre\\b"
+      - "\\bdevops\\b"
+      - "\\bcloud (software )?engineer\\b"
+      - "\\bdistributed systems\\b"
+      - "\\bproduction engineer\\b"
+      - "\\bml infrastructure\\b"
+      - "\\bml (systems|platform)\\b"
+      - "\\bkernel engineer\\b"
+      - "\\bnetwork software engineer\\b"
+      - "\\bobservability\\b"
+  ai_ml:
+    label: "AI / Machine Learning"
+    include:
+      - "\\bmachine learning engineer\\b"
+      - "\\bml engineer\\b"
+      - "\\bai engineer\\b"
+      - "\\bapplied (ai|ml|scientist/engineer)\\b"
+      - "\\bapplied scientist\\b.*\\b(machine learning|ml|ai|nlp|vision|speech)\\b"
+      - "\\b(machine learning|ml|ai)\\b.*\\bapplied scientist\\b"
+      - "\\bai research engineer\\b"
+      - "\\bresearch engineer\\b"
+      - "\\bllm (engineer|research)\\b"
+      - "\\bcomputer vision\\b"
+      - "\\bnlp\\b"
+      - "\\bnatural language processing\\b"
+      - "\\bai systems\\b"
+      - "\\bagentic ai\\b"
+      - "\\bdeep learning\\b"
+      - "\\bgenerative ai engineer\\b"
+      - "\\bmlops\\b"
+      - "\\bperception engineer\\b"
+      - "\\bautonomy engineer\\b"
+  data_engineering:
+    label: "Data Engineering"
+    include:
+      - "\\bdata engineer(ing)?\\b"
+      - "\\bdata platform\\b"
+      - "\\bdata infrastructure\\b"
+      - "\\banalytics engineer(ing)?\\b"
+      - "\\bdata pipeline\\b"
+      - "\\betl (engineer|developer)\\b"
+      - "\\bbig data engineer\\b"
+
+# Applied after categories: any match rejects the listing outright.
+exclude:
+  quant_finance:
+    - "\\bquant(itative)?\\s+(trader|trading|research(er)?|analyst|developer|strategist)\\b"
+    - "\\bquant\\b(?!um)"
+    - "\\btrading (intern|analyst|desk)\\b"
+    - "\\binvestment bank"
+    - "\\bequity research\\b"
+    - "\\bfinancial analyst\\b"
+    - "\\bactuarial\\b"
+    - "\\bportfolio (manager|analyst)\\b"
+    - "\\bwealth management\\b"
+  non_engineering:
+    - "\\bproduct manage(r|ment)\\b"
+    - "\\bprogram manager\\b"
+    - "\\bproject manager\\b"
+    - "\\bbusiness (analyst|intelligence|development|operations)\\b"
+    - "\\bmarketing\\b"
+    - "\\bsales\\b"
+    - "\\baccount (executive|manager)\\b"
+    - "\\bcustomer (success|support)\\b"
+    - "\\brecruit(ing|er|ment)\\b"
+    - "\\bhuman resources\\b"
+    - "\\bpeople operations\\b"
+    - "\\bsupply chain\\b"
+    - "\\bfinance\\b"
+    - "\\baccounting\\b"
+    - "\\blegal\\b"
+    - "\\bcommunications\\b"
+    - "\\bux (research|writer)\\b"
+    - "\\b(graphic|product|industrial) design(er)?\\b"
+    - "\\bcontent (strategist|writer)\\b"
+    - "\\btechnical (writer|program manager)\\b"
+    - "\\bconsultant\\b"
+    - "\\bteaching assistant\\b"
+  hardware_only:
+    - "\\b(mechanical|electrical|civil|chemical|industrial|aerospace structures) engineer(ing)?\\b"
+    - "\\b(electrical|mechanical|civil|chemical)\\s+(systems?|design|test)\\s+engineer"
+    - "\\b(hardware|asic|rtl|vlsi|analog|rf|antenna|pcb|silicon|thermal|mechatronics) (design |verification )?engineer\\b"
+    - "\\bhardware development engineer\\b"
+    - "\\bmanufacturing engineer\\b"
+    - "\\bprocess engineer\\b"
+    - "\\bmaterials\\b"
+    - "\\bcircuit design\\b"
+    - "\\bphysical design\\b"
+    - "\\bsignal integrity\\b"
+  wrong_population:
+    - "\\bph\\.? ?d\\b"
+    - "\\bdoctoral\\b"
+    - "\\bpostdoc\\b"
+    - "\\bmba\\b"
+    - "\\bmaster'?\\s?s (degree )?(students? )?only\\b"
+    - "\\bonly (open to|for) (master|phd|graduate)"
+    - "\\b(ms|m\\.s\\.)[ -]only\\b"
+    - "\\bgraduate students? only\\b"
+    - "\\bhigh school\\b"
+  other:
+    - "\\bit (support|help desk|technician)\\b"
+    - "\\bhelp ?desk\\b"
+    - "\\bqa (tester|analyst)\\b"
+    - "\\bmanual (test|qa)\\b"
+    - "\\bclinical\\b"
+    - "\\bnursing\\b"
+    - "\\bbiolog(y|ist)\\b"
+    - "\\bchemist(ry)?\\b"
+    - "\\bfront end lead trainee\\b"
+
+# Words that, in a title, indicate genuine engineering work. Used by
+# categories flagged `requires_engineering_context`.
+engineering_context:
+  - "\\bengineer"
+  - "\\bsoftware\\b"
+  - "\\bdeveloper\\b"
+  - "\\btechnical\\b"
+  - "\\bplatform\\b"
+  - "\\bdeployment\\b"
+
+# Source category hints that should never be treated as technical.
+excluded_category_hints:
+  - "quant"
+  - "finance"
+  - "design"
+  - "product"
+  - "business"
+  - "marketing"
+  - "operations"
+  - "hardware"

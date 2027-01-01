@@ -1,10 +1,10 @@
-"""dropwatch: hourly internship-listing drop watcher.
+"""dropwatch: deterministic internship monitoring for Summer/Fall 2027.
 
-A dependency-light, LLM-free scanner that watches GitHub internship-listing
-repositories, extracts newly added roles from incremental commit diffs, filters
-them against employer watchlists, and delivers deduplicated notifications.
+No LLM API is called anywhere in this package. The hourly pipeline is plain
+Python: git/GitHub reads, deterministic parsing, rule-based classification,
+SQLite state, and Telegram delivery.
 """
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 
 __all__ = ["__version__"]

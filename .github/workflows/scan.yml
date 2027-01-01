@@ -1,0 +1,147 @@
+name: dropwatch scan
+
+# The ONLY recurring scheduler in this project. Do not add a second cron
+# workflow and do not enable a Claude Code Cloud schedule as well: two
+# schedulers would process the same commits twice.
+on:
+  schedule:
+    - cron: "17 * * * *"   # hourly, off the hour to avoid the rush
+  workflow_dispatch:
+    inputs:
+      live:
+        description: "Deliver notifications and advance state"
+        type: boolean
+        default: false
+      source:
+        description: "Limit to one source id (optional)"
+        type: string
+        default: ""
+      reseed:
+        description: "Ignore the restored state and seed from scratch"
+        type: boolean
+        default: false
+
+concurrency:
+  group: dropwatch-scan
+  cancel-in-progress: false
+
+permissions:
+  contents: write    # pushes the state branch and the dashboard dataset
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # Scheduled runs stay in dry-run mode until the repository variable
+      # DROPWATCH_LIVE is set to "true". A manual run can request live
+      # delivery explicitly.
+      DROPWATCH_LIVE: ${{ vars.DROPWATCH_LIVE }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
+      GRADUATION_YEAR: ${{ vars.GRADUATION_YEAR || '2029' }}
+      ALERT_ALL_FALL_ROLES: ${{ vars.ALERT_ALL_FALL_ROLES || 'false' }}
+      FIRST_RUN_LOOKBACK_HOURS: ${{ vars.FIRST_RUN_LOOKBACK_HOURS || '2' }}
+      DROPWATCH_STATE_DIR: ${{ github.workspace }}/state
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+
+      # ---- state ------------------------------------------------------
+      # The SQLite database and the git mirrors live in a cache; the
+      # database alone is also mirrored to the `dropwatch-state` branch so
+      # a cache eviction cannot lose the dedupe ledger.
+      - name: Restore state cache
+        id: state-cache
+        if: ${{ !inputs.reseed }}
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: dropwatch-state-${{ github.run_id }}
+          restore-keys: |
+            dropwatch-state-
+
+      - name: Restore state branch (cache miss)
+        if: ${{ !inputs.reseed && steps.state-cache.outputs.cache-matched-key == '' }}
+        run: |
+          mkdir -p state
+          if git fetch --depth 1 origin dropwatch-state 2>/dev/null; then
+            git show FETCH_HEAD:dropwatch.sqlite3 > state/dropwatch.sqlite3 || true
+            echo "restored the state database from the dropwatch-state branch"
+          else
+            echo "no stored state; this run will seed baselines and alert nothing"
+          fi
+
+      # ---- scan -------------------------------------------------------
+      - name: Scan (dry run)
+        if: ${{ !(inputs.live == true || env.DROPWATCH_LIVE == 'true') }}
+        run: |
+          python -m dropwatch -v scan --dry-run --export \
+            ${{ inputs.source && format('--source {0}', inputs.source) || '' }} \
+            --output scan-report.json
+
+      - name: Scan (live)
+        if: ${{ inputs.live == true || env.DROPWATCH_LIVE == 'true' }}
+        run: |
+          python -m dropwatch -v scan --live --force \
+            ${{ inputs.source && format('--source {0}', inputs.source) || '' }} \
+            --output scan-report.json
+
+      - name: Source health
+        if: always()
+        run: python -m dropwatch health || true
+
+      # ---- persist ----------------------------------------------------
+      - name: Save state cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: dropwatch-state-${{ github.run_id }}
+
+      - name: Push the state database and dataset
+        if: ${{ success() && (inputs.live == true || env.DROPWATCH_LIVE == 'true') }}
+        run: |
+          set -euo pipefail
+          test -f state/dropwatch.sqlite3 || exit 0
+          # The branch carries the state database and a ready-to-serve copy
+          # of the dashboard, so GitHub Pages can publish it directly.
+          tmp=$(mktemp -d)
+          cp state/dropwatch.sqlite3 "$tmp/dropwatch.sqlite3"
+          cp -r frontend/. "$tmp/site"
+          touch "$tmp/site/.nojekyll"
+          git config user.name "dropwatch"
+          git config user.email "dropwatch@users.noreply.github.com"
+          git fetch --depth 1 origin dropwatch-state 2>/dev/null \
+            && git checkout -B dropwatch-state FETCH_HEAD \
+            || git checkout --orphan dropwatch-state
+          git rm -rq --cached . 2>/dev/null || true
+          find . -maxdepth 1 -mindepth 1 -not -name .git -exec rm -rf {} +
+          cp "$tmp/dropwatch.sqlite3" .
+          cp -r "$tmp/site/." .
+          git add -A
+          git commit -m "state: $(date -u +%Y-%m-%dT%H:%M:%SZ)" || exit 0
+          for attempt in 1 2 3 4; do
+            git push origin dropwatch-state && break
+            sleep $((attempt * 5))
+          done
+
+      - name: Upload the scan report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan-report-${{ github.run_id }}
+          path: scan-report.json
+          if-no-files-found: ignore
+          retention-days: 14

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dropwatch"
-version = "1.0.0"
-description = "Hourly watcher for newly posted tech internships in GitHub listing repositories"
+version = "2.0.0"
+description = "Deterministic hourly monitoring of GitHub internship repositories for Summer/Fall 2027 technical internships"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -22,9 +22,8 @@ dev = [
 dropwatch = "dropwatch.cli:main"
 
 [tool.setuptools]
-packages = ["dropwatch"]
+packages = ["dropwatch", "dropwatch.adapters"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
-filterwarnings = ["error::DeprecationWarning"]

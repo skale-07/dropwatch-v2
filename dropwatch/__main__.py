@@ -1,4 +1,4 @@
-"""Allow ``python -m dropwatch`` as an alias for the ``dropwatch`` command."""
+"""``python -m dropwatch`` entry point."""
 
 from .cli import main
 

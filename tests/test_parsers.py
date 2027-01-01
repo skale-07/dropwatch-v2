@@ -1,135 +1,236 @@
-from __future__ import annotations
+"""Adapter tests against fixtures sliced from the real upstream formats."""
 
-import json
+from __future__ import annotations
 
 import pytest
 
-from dropwatch.models import Listing, normalize_company
-from dropwatch.parsers import (
-    ParseError,
-    index_by_fingerprint,
-    parse_listings_json,
-    parse_readme_tables,
-    parser_for_path,
+from dropwatch.adapters import apply_enrichment, get_adapter
+from dropwatch.config import FeedConfig, SourceConfig
+from dropwatch.normalization import canonicalize_url
+
+from .conftest import fixture
+
+
+def source(adapter: str, **kwargs) -> SourceConfig:
+    feeds = kwargs.pop("feeds", [FeedConfig(path="README.md", kind="markdown")])
+    return SourceConfig(
+        id=kwargs.pop("id", adapter),
+        name=adapter,
+        repo=kwargs.pop("repo", f"example/{adapter}"),
+        adapter=adapter,
+        feeds=feeds,
+        **kwargs,
+    )
+
+
+def parse(adapter_name: str, text: str, feed: FeedConfig | None = None, **kwargs):
+    src = source(adapter_name, **kwargs)
+    feed = feed or src.feeds[0]
+    return get_adapter(src).parse(feed, text)
+
+
+# ---------------------------------------------------------------- simplify
+
+
+def test_simplify_html_table_rows_and_continuation():
+    result = parse("simplify", fixture("simplify_readme.md"), cycle_hint="Summer 2027")
+    by_title = {r.title: r for r in result.records}
+    assert "Software Engineering Intern, Summer 2027" in by_title
+
+    first = by_title["Software Engineering Intern, Summer 2027"]
+    assert first.company == "Google"
+    assert first.locations == ["Mountain View, CA"]
+    # Tracking parameters are stripped from the identity URL.
+    assert canonicalize_url(first.apply_url) == (
+        "https://google.com/about/careers/applications/jobs/results/"
+        "123456789-software-engineering-intern"
+    )
+
+    # "↳" inherits the company of the row above it.
+    cont = by_title["Software Engineering Intern, Infrastructure"]
+    assert cont.company == "Google"
+    assert cont.locations == ["Seattle, WA"]
+
+
+def test_simplify_flags_closed_and_degree_rows():
+    result = parse("simplify", fixture("simplify_readme.md"))
+    rows = {r.title: r for r in result.records}
+    closed = rows["Software Engineer Intern, Autopilot"]
+    assert closed.closed is True
+    # A closed row has no application link and must not borrow the company URL.
+    assert "simplify.jobs/c/" not in closed.apply_url
+
+    grad = rows["Research Intern - Machine Learning"]
+    assert "advanced degree" in grad.degree_text.lower()
+
+
+def test_simplify_enrichment_supplies_terms_and_degrees():
+    src = source(
+        "simplify",
+        feeds=[
+            FeedConfig(path="README.md", kind="markdown"),
+            FeedConfig(path="listings.json", kind="json", role="enrichment"),
+        ],
+    )
+    adapter = get_adapter(src)
+    enrichment = adapter.enrich(src.feeds[1], fixture("simplify_listings.json"))
+    assert enrichment
+
+    result = adapter.parse(src.feeds[0], fixture("simplify_readme.md"))
+    for record in result.records:
+        apply_enrichment(record, enrichment)
+    rows = {r.title: r for r in result.records}
+    assert rows["Software Engineering Intern, Summer 2027"].extra["structured_terms"] == ["Summer 2027"]
+    assert rows["Software Engineering Intern, Infrastructure"].extra["structured_terms"] == ["Fall 2027"]
+    assert "phd" in rows["Research Intern - Machine Learning"].degree_text.lower()
+    assert rows["Software Engineering Intern, Summer 2027"].source_record_id
+
+
+# ------------------------------------------------------------------- vansh
+
+
+def test_vansh_pipe_table_and_short_links():
+    result = parse("vansh", fixture("vansh_readme.md"), id="vansh", cycle_hint="Summer 2027")
+    rows = {r.title: r for r in result.records}
+    snowflake = rows["Software Engineer Intern, Database Engineering"]
+    assert snowflake.company == "Snowflake"
+    assert snowflake.apply_url.startswith("https://go.vansh.nyc/2c")
+    # "↳" continuation keeps the employer.
+    assert rows["Software Engineer Intern, Data Platform"].company == "Snowflake"
+    # 🛂 is recorded as a sponsorship note, not part of the title.
+    assert "🛂" not in rows["Data Scientist Intern"].title
+
+
+def test_vansh_enrichment_maps_season_to_a_cycle():
+    src = source(
+        "vansh",
+        id="vansh",
+        cycle_hint="Summer 2027",
+        feeds=[
+            FeedConfig(path="README.md", kind="markdown"),
+            FeedConfig(path="listings.json", kind="json", role="enrichment"),
+        ],
+    )
+    adapter = get_adapter(src)
+    enrichment = adapter.enrich(src.feeds[1], fixture("vansh_listings.json"))
+    result = adapter.parse(src.feeds[0], fixture("vansh_readme.md"))
+    for record in result.records:
+        apply_enrichment(record, enrichment)
+    rows = {r.title: r for r in result.records}
+    assert rows["Software Engineer Intern, Database Engineering"].extra[
+        "structured_terms"
+    ] == ["Fall 2027"]
+
+
+# ------------------------------------------------------------- speedyapply
+
+
+def test_speedyapply_reads_variable_columns():
+    result = parse("speedyapply", fixture("speedyapply_readme.md"))
+    rows = {r.company: r for r in result.records}
+    assert set(rows) == {"NVIDIA", "Uber", "Hermeus"}
+    assert rows["NVIDIA"].locations == ["Santa Clara, CA"]
+    assert "myworkdayjobs.com" in rows["NVIDIA"].apply_url
+    # The second table has no Salary column; the link must still be found.
+    assert "jobs.lever.co/hermeus" in rows["Hermeus"].apply_url
+
+
+# ----------------------------------------------------------- faang tracker
+
+
+def test_faang_tracker_takes_company_from_heading():
+    result = parse("faang_tracker", fixture("faang_tracker_readme.md"))
+    companies = {r.company for r in result.records}
+    assert companies == {"Adobe", "Amazon"}
+    rows = {r.title: r for r in result.records}
+    assert rows["2027 Intern - Research Scientist"].degree_text.strip() == "PhD"
+    assert rows["Software Development Engineer Intern, Fall 2027"].company == "Amazon"
+    # The index table at the top is not a listing table.
+    assert "Open internships" not in {r.title for r in result.records}
+
+
+# ------------------------------------------------------------------- zshah
+
+
+def test_zshah_section_supplies_the_cycle():
+    result = parse("zshah", fixture("zshah_readme.md"))
+    rows = {r.company: r for r in result.records}
+    assert "Summer 2027" in rows["Nuro"].term_text
+    assert "Fall 2026" in rows["Tesla"].term_text
+    # "cycle not stated" must not be read as a cycle.
+    assert rows["Woven"].term_text == rows["Woven"].title
+    assert rows["Woven"].extra["cycle_not_stated"] is True
+    assert "gh_jid=8470421" in rows["Nuro"].apply_url
+
+
+# ---------------------------------------------------------------- applyguy
+
+
+def test_applyguy_prefers_listing_url_over_aggregator_url():
+    feed = FeedConfig(path="data/internships.json", kind="json")
+    result = parse(
+        "applyguy", fixture("applyguy_internships.json"), feed=feed,
+        feeds=[FeedConfig(path="data/internships.json", kind="json")],
+    )
+    rows = {r.company: r for r in result.records}
+    assert rows["Nuro"].apply_url == "https://nuro.ai/careersitem?gh_jid=8470421"
+    assert rows["Nuro"].extra["structured_terms"] == ["Summer 2027"]
+    # "Not specified" is not a cycle.
+    assert rows["gianteagle"].extra["structured_terms"] == []
+
+
+# -------------------------------------------------------- simple adapters
+
+
+def test_headcount_uses_the_employer_link_not_the_aggregator():
+    result = parse("headcount", fixture("headcount_readme.md"), id="headcount")
+    rows = {r.company: r for r in result.records}
+    assert rows["Skydio"].apply_url.startswith("https://jobs.ashbyhq.com/skydio/")
+    assert "headcountlabs.com" not in rows["Skydio"].apply_url
+    assert rows["Woven by Toyota"].locations == ["Ann Arbor, MI"]
+
+
+def test_surya_reads_the_terms_column():
+    feed = FeedConfig(path="listings/software-engineering.md", kind="markdown")
+    result = parse(
+        "surya", fixture("surya_listing.md"), feed=feed, id="surya",
+        feeds=[feed],
+    )
+    rows = {r.company: r for r in result.records}
+    assert "Summer 2027" in rows["Stripe"].term_text
+    assert "Fall 2027" in rows["Ramp"].term_text
+    assert "2027" not in rows["UBS"].term_text.replace("2026", "")
+
+
+def test_startups_region_file_sets_the_location_and_keeps_apply_link():
+    feed = FeedConfig(path="regions/sf-bay-area.md", kind="markdown", region="SF Bay Area")
+    result = parse(
+        "startups", fixture("startups_region.md"), feed=feed, id="startups", feeds=[feed]
+    )
+    rows = {r.company: r for r in result.records}
+    assert rows["Sierra"].apply_url.startswith("https://jobs.ashbyhq.com/Sierra/")
+    assert rows["Mistral"].locations == ["Paris"]
+
+
+@pytest.mark.parametrize(
+    "name,adapter,kwargs",
+    [
+        ("simplify_readme.md", "simplify", {}),
+        ("vansh_readme.md", "vansh", {}),
+        ("speedyapply_readme.md", "speedyapply", {}),
+        ("faang_tracker_readme.md", "faang_tracker", {}),
+        ("zshah_readme.md", "zshah", {}),
+        ("headcount_readme.md", "headcount", {}),
+    ],
 )
+def test_parsers_are_deterministic(name, adapter, kwargs):
+    first = parse(adapter, fixture(name), **kwargs)
+    second = parse(adapter, fixture(name), **kwargs)
+    assert [r.fingerprint() for r in first.records] == [
+        r.fingerprint() for r in second.records
+    ]
 
 
-def test_parse_listings_json_basic():
-    payload = json.dumps(
-        [
-            {
-                "id": "abc",
-                "company_name": "Stripe",
-                "title": "Software Engineer Intern",
-                "url": "https://stripe.com/jobs/1",
-                "locations": ["New York, NY", "Seattle, WA"],
-                "terms": ["Summer 2027"],
-                "category": "Software",
-                "active": True,
-                "is_visible": True,
-            }
-        ]
-    )
-    listings = parse_listings_json("src", payload)
-    assert len(listings) == 1
-    listing = listings[0]
-    assert listing.company == "Stripe"
-    assert listing.locations == ("New York, NY", "Seattle, WA")
-    assert listing.terms == ("Summer 2027",)
-    assert listing.active is True
-    assert listing.listing_id == "abc"
-
-
-def test_parse_listings_json_inactive_when_hidden():
-    payload = json.dumps(
-        [{"id": "x", "company_name": "A", "title": "B", "active": True, "is_visible": False}]
-    )
-    assert parse_listings_json("src", payload)[0].active is False
-
-
-def test_parse_listings_json_accepts_wrapped_object():
-    payload = json.dumps({"listings": [{"id": "1", "company_name": "A", "title": "B"}]})
-    assert len(parse_listings_json("src", payload)) == 1
-
-
-def test_parse_listings_json_rejects_garbage():
-    with pytest.raises(ParseError):
-        parse_listings_json("src", "not json at all")
-    with pytest.raises(ParseError):
-        parse_listings_json("src", json.dumps({"nope": 1}))
-
-
-def test_parse_readme_html_table_with_continuation_rows():
-    readme = """
-<table>
-<thead><tr><th>Company</th><th>Role</th><th>Location</th><th>Application</th></tr></thead>
-<tbody>
-<tr><td><strong>Stripe</strong></td><td>SWE Intern</td><td>New York, NY</td>
-<td><a href="https://stripe.com/a">Apply</a></td></tr>
-<tr><td>↳</td><td>Infra Intern</td><td>Seattle, WA</td>
-<td><a href="https://stripe.com/b">Apply</a></td></tr>
-<tr><td>Ramp</td><td>Closed Intern</td><td>Remote</td><td>🔒</td></tr>
-</tbody>
-</table>
-"""
-    listings = parse_readme_tables("src", readme)
-    assert [listing.company for listing in listings] == ["Stripe", "Stripe", "Ramp"]
-    assert listings[1].title == "Infra Intern"
-    assert listings[0].url == "https://stripe.com/a"
-    assert listings[2].active is False
-
-
-def test_parse_readme_pipe_table_fallback():
-    readme = """
-| Company | Role | Location | Application |
-| --- | --- | --- | --- |
-| **Ramp** | [Backend Intern](https://ramp.com/jobs/1) | New York, NY | [Apply](https://ramp.com/apply) |
-| ↳ | Data Intern | Remote | [Apply](https://ramp.com/apply2) |
-"""
-    listings = parse_readme_tables("src", readme)
-    assert len(listings) == 2
-    assert listings[0].company == "Ramp"
-    assert listings[0].title == "Backend Intern"
-    assert listings[1].company == "Ramp"
-    assert listings[1].url == "https://ramp.com/apply2"
-
-
-def test_parser_for_path():
-    assert parser_for_path("a/b/listings.json") is parse_listings_json
-    assert parser_for_path("README.md") is parse_readme_tables
-    with pytest.raises(ParseError):
-        parser_for_path("listings.xml")
-
-
-def test_fingerprint_prefers_stable_listing_id():
-    a = Listing(source="s", company="Stripe", title="SWE Intern", listing_id="abc")
-    b = Listing(
-        source="s",
-        company="Stripe, Inc.",
-        title="SWE Intern (2027)",
-        listing_id="abc",
-        locations=("Remote",),
-    )
-    assert a.fingerprint == b.fingerprint
-
-
-def test_fingerprint_without_id_is_field_based():
-    a = Listing(source="s", company="Stripe", title="SWE Intern")
-    b = Listing(source="s", company="stripe inc", title="swe intern")
-    c = Listing(source="s", company="Stripe", title="Data Intern")
-    assert a.fingerprint == b.fingerprint
-    assert a.fingerprint != c.fingerprint
-
-
-def test_normalize_company_strips_suffixes():
-    assert normalize_company("Stripe, Inc.") == "stripe"
-    assert normalize_company("The Acme Group") == "acme"
-    assert normalize_company("  HUDSON   river trading ") == "hudson river trading"
-    assert normalize_company(None) == ""
-
-
-def test_index_by_fingerprint_keeps_first():
-    a = Listing(source="s", company="A", title="T", listing_id="1")
-    b = Listing(source="s", company="B", title="T", listing_id="1")
-    index = index_by_fingerprint([a, b])
-    assert list(index.values()) == [a]
+def test_missing_table_is_an_empty_parse_not_a_crash():
+    result = parse("simplify", "# Heading only\n\nNo tables here.\n")
+    assert result.records == []

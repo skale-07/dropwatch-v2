@@ -1,356 +1,282 @@
-# dropwatch-v2
+# dropwatch
 
-Hourly monitoring of Summer/Fall 2027 tech-internship listing repositories on
-GitHub, with employer watchlists, incremental commit-diff processing,
-cross-run deduplication, and retrying notification delivery.
+Hourly, deterministic monitoring of public GitHub internship repositories for
+**Fall 2027** and **Summer 2027** technical internships in the United States,
+with Telegram alerts for newly posted roles at priority employers and a static
+dashboard over everything it has found.
 
-`dropwatch` is a plain Python CLI. It makes **no LLM API calls** (no Claude, no
-OpenAI, nothing) and needs **no GitHub token** for public sources: it reads
-listings straight out of a git mirror of each source repository.
+No language model is called anywhere in the pipeline. A scan is plain Python:
+git/GitHub reads, rule-based parsing and classification, SQLite state, and one
+HTTPS POST per alert.
+
+```
+python -m dropwatch scan            # one scan, dry run (default)
+python -m dropwatch scan --live     # deliver alerts and advance state
+python -m dropwatch sources --check # verify every repository and feed path
+python -m dropwatch health          # per-feed health and state summary
+```
 
 ---
 
-## How it works
+## What it watches
 
-```
-source repos (git)  ──fetch──►  bare mirror in state/repos/<source>
-                                      │
-                      cursor..HEAD commit walk (incremental)
-                                      │
-                      parse listings.json / README tables
-                                      │
-                      diff against previous revision  ──►  new listings
-                                      │
-                      employer watchlist + title/term/location filters
-                                      │
-                      dedupe ledger (SQLite, survives runs)
-                                      │
-                      notifiers: slack / webhook / stdout, with retries
-                                      │
-                      persist cursor + ledger + scan history
-```
+Ten repositories, twenty primary feed paths, plus two enrichment feeds and one
+fallback. Default branches are discovered at runtime — several of these
+publish to `dev` or `master`, not `main`.
 
-Every run is incremental: each source has a **cursor** (the last commit
-processed). The next run fetches the branch, walks the commits after the
-cursor, and reports only listings that were not present at the cursor
-revision. If the gap is larger than `max_commits_per_run` (or the old commit
-has fallen outside the shallow mirror), the scanner falls back to a single
-`cursor..HEAD` endpoint diff, which produces the same set of new listings
-without per-commit attribution.
+| Source | Repository | Feeds |
+| --- | --- | --- |
+| `simplify` | SimplifyJobs/Summer2027-Internships | `README.md`, `README-Off-Season.md` (+ `listings.json` enrichment) |
+| `vansh` | vanshb03/Summer2027-Internships | `README.md`, `OFFSEASON_README.md` (+ `listings.json` enrichment) |
+| `speedyapply` | speedyapply/2027-SWE-College-Jobs | `README.md` |
+| `faang_tracker` | Emjumaev/FAANG-2027-Internships-Tracker | `README.md` |
+| `zshah` | zshah101/Automated-List-Of-Summer-2027-and-Fall-2026-Tech-Internships | `README.md` |
+| `applyguy` | ApplyGuy/2027-Internships | `data/internships.json` (+ `README.md` fallback) |
+| `dreamwork` | dreamworkhq/Open-Tech-Internships-2027 | `README.md` |
+| `headcount` | HeadcountLabs/internships | `README.md` |
+| `surya` | SuryaHarikrishnan/2027-internship-tracker | `listings/software-engineering.md`, `listings/data-science-ai-machine-learning.md` |
+| `startups` | Hendrikc4/startup-internships-2027 | `regions/*.md` — 8 region files |
 
-A **dedupe ledger** keyed by a stable listing fingerprint (upstream listing id
-when available, otherwise a hash of company/title/url/locations) guarantees
-that a role is announced once, even if a run is replayed, state is partially
-restored, or upstream removes and re-adds a row.
+Each source has its own adapter behind a common interface
+(`dropwatch/adapters/`). Upstream content is treated strictly as data: nothing
+from a watched repository is ever executed or interpreted as an instruction.
 
-The **first run for a source records a baseline only** and notifies nothing —
-otherwise you would be paged with 19,000 historical listings.
+## What it keeps and what it drops
 
----
+**Kept:** Summer 2027, Fall 2027 (including co-ops and "Autumn"), August–December
+2027 off-cycle programmes, and multi-term postings that include either.
+**Dropped:** Summer/Fall 2026, Spring and Winter 2027 (unless the same posting
+also covers Summer or Fall 2027), Summer 2028, full-time and new-grad roles,
+and listings located entirely outside the United States.
 
-## Quick start
+Cycle evidence is ranked: employer description > structured metadata > job
+title > the section or table a listing sits in > the repository's overall
+cycle. A listing whose cycle cannot be established is **kept for review and
+never alerted**.
 
-```bash
-git clone https://github.com/skale-07/dropwatch-v2.git
-```
+**Roles kept:** software engineering, forward-deployed engineering,
+infrastructure and platform, AI/ML engineering, data engineering.
+**Roles dropped:** quantitative trading/research/development, investment
+banking and financial analysis, product/program management without
+engineering, marketing analytics, business intelligence without engineering,
+sales engineering, hardware-only and EE/ME roles, and anything restricted to
+master's or PhD candidates. A title containing "AI", "data", "technology" or
+"engineering" never qualifies on its own. The rules live in
+`config/classification.yaml`; every rule has a keep-case and a drop-case test
+in `tests/test_classification.py`.
 
-```bash
-cd dropwatch-v2 && python -m pip install -e ".[dev]"
-```
+## Install
 
-```bash
-cp config/dropwatch.example.yml config/dropwatch.yml
-```
-
-Edit `config/dropwatch.yml` — at minimum, the `filters.employers` watchlist.
-Then:
+Requires Python 3.11+ and `git`. The only runtime dependency is PyYAML.
 
 ```bash
-dropwatch check
+git clone https://github.com/skale-07/dropwatch-v2
+cd dropwatch-v2
+pip install -e ".[dev]"
+python -m pytest -q
 ```
+
+## Configure
+
+Copy `.env.example` to `.env` (it is git-ignored) or set the same variables in
+your environment. Every value is optional except the Telegram pair, which is
+needed only for live delivery.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `GITHUB_TOKEN` | — | Optional. Higher rate limits and conditional requests. Read-only, public repositories. |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | — | Where alerts go. |
+| `DASHBOARD_URL` | — | Link included in alerts. |
+| `DROPWATCH_STATE_DIR` | `state` | SQLite database and git mirrors. |
+| `DROPWATCH_DATA_DIR` | `frontend/data` | Where the dashboard dataset is written. |
+| `DROPWATCH_TRANSPORT` | `auto` | `api`, `git`, or `auto` (API first, git on failure). |
+| `SCAN_INTERVAL_MINUTES` | `60` | Advertised on the dashboard. |
+| `FIRST_RUN_LOOKBACK_HOURS` | `2` | Alert window on a first run. |
+| `GRADUATION_YEAR` | `2029` | Rejects postings requiring another graduating class. |
+| `ALERT_ALL_FALL_ROLES` | `false` | Alert on every qualifying Fall 2027 role, not just priority employers. |
+| `DRY_RUN` | `true` | Default mode; `--live` overrides. |
+
+Employers are configured in `config/companies.yaml` (aliases and the priority
+list), sources in `config/sources.yaml`, role rules in
+`config/classification.yaml`. **No credential or endpoint may appear in any
+configuration file** — the loader rejects files containing `url`, `token`,
+`secret`, `password`, `api_key`, `bot_token`, `chat_id` and similar keys.
+
+### Telegram
+
+1. Message [@BotFather](https://t.me/BotFather), `/newbot`, copy the token.
+2. Send your new bot any message.
+3. Open `https://api.telegram.org/bot<TOKEN>/getUpdates` and copy
+   `result[].message.chat.id`.
+4. Export `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, then:
 
 ```bash
-dropwatch scan --dry-run
+python -m dropwatch test-notification
 ```
 
-The first dry run records nothing and reports the baseline. Run it again after
-upstream commits land, and it will list the new roles it *would* have sent.
+Add both as **repository secrets** for the scheduled workflow. They are never
+written to state, to the dataset, or to logs.
 
-Once you are happy with the output, deliver for real:
+## Run
 
 ```bash
-dropwatch scan --live
+python -m dropwatch sources --check     # every repo reachable, every path present
+python -m dropwatch scan                # dry run: parses, reports, changes nothing
+python -m dropwatch scan --live --force # first live run (seeds the baseline)
+python -m dropwatch scan --live         # every run after that
 ```
 
-`--live` is refused until a successful scan exists in the state database — run
-a dry run first (or pass `--force` if you really mean it).
+A dry run delivers nothing, writes no state and records no history; two
+consecutive dry runs produce the same report. `--live` is refused until a
+successful scan exists in the database, unless you pass `--force`.
 
----
+Other commands: `jobs` (query what is stored), `history` (past scans and their
+metrics), `export` (rebuild the dashboard dataset), `outbox [--retry]` (inspect
+or drain queued notifications), `reset --source <id>` (re-seed one source).
+Exit codes: `0` success, `1` runtime failure, `2` configuration or usage error.
 
-## CLI reference
+## Schedule
 
-`dropwatch [global options] <command> [command options]`
+`.github/workflows/scan.yml` runs hourly (`17 * * * *`) and on demand. It is
+**the only recurring scheduler in this project** — do not add a second cron
+workflow or a Claude Code Cloud schedule as well, or every commit would be
+processed twice.
 
-Global options:
+Scheduled runs stay in dry-run mode until you set the repository variable
+`DROPWATCH_LIVE=true`. A manual run can request live delivery from the
+workflow dispatch form. The workflow holds a `dropwatch-scan` concurrency
+group, so two runs never overlap; the scanner additionally takes a lease-based
+lock in SQLite, so a second process on the same database exits rather than
+double-processing.
 
-| Option | Meaning |
+State is persisted twice: an `actions/cache` entry (database plus git
+mirrors, fast path) and a `dropwatch-state` branch carrying the database and a
+ready-to-serve copy of the dashboard (durable path, survives cache eviction).
+If both are lost, the next run re-seeds: it repopulates the dashboard and
+alerts on nothing.
+
+## Dashboard
+
+`frontend/` is a static page — no build step, no framework, no CDN. It reads
+`data/jobs.json`, which the scanner writes; the browser never contacts GitHub
+or an employer site.
+
+```bash
+python -m dropwatch export
+cd frontend && python3 -m http.server 8011   # then open http://localhost:8011
+```
+
+To publish: enable GitHub Pages on the `dropwatch-state` branch (root). The
+hourly live run pushes the page and the dataset there. Set `DASHBOARD_URL` to
+the resulting URL so alerts link to it.
+
+It offers counters (active, Fall 2027, Summer 2027, priority employers, new in
+24h, last successful collection, feed health), filters (term, employer,
+category, location, priority, eligibility, discovery window, status, source
+repository), full-text search, sortable columns, and per-job tracking
+(saved / applied / interested / dismissed) kept in `localStorage`, so it
+survives dataset refreshes. It re-fetches the dataset every 15 minutes.
+
+## How a scan works
+
+1. For each repository, discover the default branch and head commit. If the
+   head matches the stored checkpoint (or the API returns `304`), skip it —
+   nothing else runs for that source.
+2. Ask which paths changed between the checkpoint and the head; parse only the
+   feeds that did. When that list is unavailable or truncated, fall back to
+   comparing the whole file.
+3. Parse each feed into records and compare **normalized records**, not text.
+   Age changes, row reordering, formatting, counts, continuation arrows and
+   tracking parameters therefore produce no alert.
+4. Build jobs: classify the role, resolve the cycle and its evidence, infer the
+   country, read degree and graduation requirements, canonicalize the apply
+   URL and extract the employer requisition id.
+5. Deduplicate: normalized employer + requisition id, then canonical URL, then
+   known URL aliases, then a conservative company/title/cycle/location
+   comparison. Distinct requisition ids are never collapsed.
+6. For a new priority candidate in a target cycle, verify the employer posting
+   (Greenhouse and Lever structured endpoints, HTML otherwise) — bounded per
+   run and cached. Results are `verified_open`, `verified_closed`,
+   `unreachable`, `skipped` or `unverified`, and an alert never claims a
+   verification that did not happen.
+7. Queue alerts in a durable outbox, deliver, record delivery in the same
+   transaction that retires the outbox row.
+8. Only then advance the feed snapshots and checkpoints, each pair in one
+   transaction.
+
+Step 8 runs last on purpose: a run that dies earlier re-examines the same
+commits next time and finds the same candidates, while the alert ledger stops
+a second notification. The reverse order could lose a listing silently.
+
+Every scan records: requests issued, bytes downloaded, repositories skipped as
+unchanged, files parsed, records parsed, candidates found, duplicates
+excluded, employer pages checked, alerts queued and delivered, feed failures
+and duration. `python -m dropwatch history` prints them.
+
+## State
+
+`state/dropwatch.sqlite3`, WAL, `synchronous=FULL`:
+
+| Table | Holds |
 | --- | --- |
-| `-c, --config PATH` | Config file. Default: `$DROPWATCH_CONFIG`, then `config/dropwatch.yml`, `.yaml`, `.json`. |
-| `--state-dir PATH` | Override the state directory (also `$DROPWATCH_STATE_DIR`). |
-| `-v, --verbose` | Info logging; repeat (`-vv`) for debug. |
-| `-q, --quiet` | Errors only. |
-| `--version` | Print the version. |
+| `repo_state` | per-repository default branch, head, ETag |
+| `feed_state` | per-feed checkpoint, record count, health |
+| `feed_record` | the normalized snapshot of each feed |
+| `job` | every job, with its full payload |
+| `job_key` | dedupe keys pointing at jobs |
+| `url_alias` | resolved aggregator redirects |
+| `verification_cache` | employer-page results with a TTL |
+| `alert`, `outbox` | what was sent, and what is queued |
+| `pending_review` | qualifying listings with no established cycle |
+| `scan` | one row per scan, with its metrics |
+| `run_lock` | the lease that prevents overlapping runs |
 
-### `dropwatch scan`
+`state/repos/` holds bare single-branch mirrors used when the GitHub API is
+unavailable.
 
-Runs one scan of every enabled source.
+## Cost
 
-| Option | Meaning |
-| --- | --- |
-| `--dry-run` | **Default.** Fetch, diff, match and render, but deliver nothing and persist nothing. Repeatable and side-effect free. |
-| `--live` | Deliver notifications, then advance cursors, ledger and history. |
-| `--source NAME` | Limit to one source (repeatable). |
-| `--no-notify` | Run the scan but skip delivery entirely. |
-| `--force` | Allow `--live` with no prior successful scan on record. |
-| `--json` | Print the scan report as JSON (suppresses the `stdout` notifier so the output stays parseable). |
-| `--output FILE` | Also write the JSON report to a file. |
-| `--record-dry-run` | Record this dry run in scan history (off by default). |
-| `--fail-on-no-match` | Exit non-zero when nothing matched (useful in tests). |
+One scan with no upstream changes: ten conditional requests, no downloads,
+about five seconds. A scan that re-parses everything: roughly 25 MB of reads
+and 70–80 seconds. Employer verification is bounded (25 pages per run by
+default) and cached for 72 hours. There is no LLM usage, no paid API, no
+database server, no browser automation and no always-on process: GitHub
+Actions' free tier covers hourly runs comfortably.
 
-### Other commands
+## Limitations
 
-| Command | Purpose |
-| --- | --- |
-| `dropwatch check` | Validate config, watchlist, notifier environment variables and state. Exit 1 if anything is missing. |
-| `dropwatch sources [--json]` | List configured sources with their cursors and last scan time. |
-| `dropwatch history [--limit N] [--json]` | Recent scan history from the state database. |
-| `dropwatch state [--prune] [--json]` | Ledger statistics; `--prune` drops rows past `dedupe_ttl_days`. |
-| `dropwatch reset --source NAME \| --all` | Clear a source cursor so the next run re-seeds a baseline. |
+- **Verified delivery has not been demonstrated in this repository.** No
+  Telegram credentials were available, so `test-notification` has only been
+  exercised in its dry-run form. Delivery, the hourly schedule and the state
+  branch are implemented and unit-tested but not proven against the live
+  services.
+- Duplicate delivery is possible in one narrow case: if delivery succeeds but
+  the process dies before the transaction commits, the alert is re-sent on the
+  next run. The window is a single transaction wide, and the design prefers a
+  rare duplicate over a lost listing.
+- Cycle detection depends on what upstream publishes. Listings with no cycle
+  evidence are held in `pending_review` rather than guessed at, so some real
+  Fall 2027 roles will sit there until a source states the cycle.
+- Two postings at the same employer with the same title, location and cycle
+  but different requisition ids are deliberately kept apart; conversely, the
+  same opening listed with no requisition id in two repositories merges only
+  when company, title, cycle and location agree.
+- Verification covers Greenhouse and Lever through their public endpoints;
+  other systems fall back to HTML, and sites with bot protection report
+  `unreachable` rather than a guess.
+- The dashboard's mobile layout scrolls the table horizontally rather than
+  reflowing into cards, and renders 100 rows at a time.
+- `new_24h` equals the active total until the scanner has more than a day of
+  history.
 
-Exit codes: `0` success · `1` runtime failure (source or delivery error) ·
-`2` configuration or usage error.
+## Safety
 
-`python -m dropwatch ...` is equivalent to the `dropwatch` command.
+The scanner never applies for a job and never contacts an employer, a
+recruiter or an employee. It only reads public pages. Upstream repositories,
+job descriptions and web pages are untrusted input; no third-party script is
+executed and no content from them is treated as an instruction. Requests carry
+timeouts, size caps and redirect limits.
 
----
-
-## Configuration
-
-Full annotated example: [`config/dropwatch.example.yml`](config/dropwatch.example.yml).
-YAML or JSON both work.
-
-### Sources
-
-```yaml
-sources:
-  - name: simplify-summer-2027          # unique label, used as the state key
-    repo: SimplifyJobs/Summer2027-Internships
-    branch: dev                         # the branch upstream actually updates
-    listing_paths:                      # first path that exists wins
-      - .github/scripts/listings.json
-      - README.md
-    enabled: true
-    max_commits_per_run: 200
-    seed_without_notifying: true
-```
-
-Two listing formats are understood:
-
-* **`listings.json`** — the machine-readable feed published by the Pitt CSC /
-  Simplify repositories and their forks. Preferred: it carries stable ids,
-  terms, categories and sponsorship flags.
-* **`README.md`** — HTML `<table>` or pipe-table role tables, including `↳`
-  continuation rows. Used when a source publishes no JSON.
-
-Add any fork by pointing at its repo and branch. `branch` matters: several of
-these repositories commit to `dev`, not `main`.
-
-### Employer watchlist and filters
-
-```yaml
-filters:
-  employers: [Stripe, Databricks, "Goldman Sachs*", "/^two sigma/"]
-  employer_patterns: []          # extra regexes against the raw company name
-  match_all_employers: false     # true = watch every company
-  title_keywords: [intern, co-op]
-  title_exclude: [PhD, MBA]
-  location_keywords: []          # substring match on locations
-  terms: ["Summer 2027"]
-  categories: []
-  require_active: true           # skip listings upstream marked closed
-  require_sponsorship: false     # skip "does NOT offer sponsorship" listings
-```
-
-Employer matching normalizes case, punctuation and corporate suffixes, so
-`Stripe`, `stripe` and `Stripe, Inc.` are the same employer. Entries ending in
-`*` are prefix matches; entries written `/regex/` are regular expressions.
-
-### Notifications
-
-```yaml
-notifiers:
-  - name: console
-    kind: stdout
-    enabled: true
-
-  - name: slack
-    kind: slack
-    url_env: DROPWATCH_SLACK_WEBHOOK_URL   # env var NAME, never the URL
-    enabled: false
-    max_attempts: 4
-    backoff_seconds: 2
-    backoff_max_seconds: 30
-    timeout_seconds: 15
-    max_listings_per_message: 25
-```
-
-**No credential ever goes in the config file.** Endpoints and auth headers are
-named as environment variables (`url_env`, `header_env`); the loader rejects a
-config containing `url`, `token`, `secret`, `password` or `webhook_url` keys.
-
-Delivery retries on timeouts, connection errors and transient HTTP statuses
-(408, 425, 429, 5xx) with exponential backoff and full jitter, capped at
-`backoff_max_seconds`. Permanent errors (e.g. 404, 403) fail immediately
-without retrying. A notifier whose environment variable is unset is reported
-as unconfigured rather than crashing the scan.
-
-### State
-
-```yaml
-state:
-  dir: state
-  database: dropwatch.sqlite3
-  history_limit: 500
-  dedupe_ttl_days: 120
-```
-
-`state/` holds everything that must survive between runs:
-
-| Path | Contents |
-| --- | --- |
-| `state/dropwatch.sqlite3` | source cursors, dedupe ledger, scan history |
-| `state/repos/<source>/` | bare git mirror of each source repository |
-
-It is git-ignored; in CI it lives in the Actions cache (below).
-
----
-
-## Deployment: GitHub Actions
-
-[`.github/workflows/dropwatch.yml`](.github/workflows/dropwatch.yml) runs the
-scanner hourly (`17 * * * *`) and on demand via **Actions → dropwatch → Run
-workflow**, where you choose `dry-run` or `live` and optionally a single
-source.
-
-### 1. Enable the workflow
-
-Push this repository to GitHub. Scheduled workflows run from the **default
-branch** only, so the workflow must be merged into `main` before the hourly
-schedule starts firing. (GitHub also disables schedules in repositories with
-no activity for 60 days.)
-
-### 2. Add the notification secret
-
-**Settings → Secrets and variables → Actions → New repository secret**
-
-| Secret | Used by |
-| --- | --- |
-| `DROPWATCH_SLACK_WEBHOOK_URL` | the `slack` notifier |
-| `DROPWATCH_WEBHOOK_URL` | the generic `webhook` notifier (optional) |
-| `DROPWATCH_WEBHOOK_AUTH` | `Authorization` header for that webhook (optional) |
-
-### 3. Dry run first
-
-Run the workflow manually with `mode: dry-run` (the default) at least twice:
-the first run seeds baselines, the second shows real diffs. Inspect the job
-summary and the `dropwatch-report-*` artifact.
-
-### 4. Turn on live delivery
-
-Only after a dry run looks right:
-
-1. Set `enabled: true` on the `slack` notifier in `config/dropwatch.yml`
-   (it ships disabled on purpose).
-2. Add the secret from step 2.
-3. **Settings → Secrets and variables → Actions → Variables** → add
-   `DROPWATCH_LIVE` = `true`. Scheduled runs stay in dry-run mode until this
-   variable is set, whatever the schedule does.
-
-A manual run with `mode: live` also delivers, and the workflow refuses live
-delivery if `dropwatch check` fails (for example, a missing secret).
-
-### State persistence between runs
-
-Each container is fresh, so `state/` is restored and saved around the scan
-with `actions/cache`:
-
-* restore key `dropwatch-state-` (prefix) picks up the newest saved state;
-* the run saves under `dropwatch-state-<run_id>-<attempt>` — cache keys are
-  immutable, so every run writes a new entry;
-* the state database is also uploaded as an artifact on live runs, because
-  caches are evicted after 7 days without a hit.
-
-Concurrency is pinned to one scan at a time (`concurrency: dropwatch-scan`) so
-two runs cannot race on the state.
-
-**If state is ever lost**, the next run re-seeds baselines and notifies
-nothing; normal operation resumes from the run after. To restore a backup
-instead, download a `dropwatch-state-*` artifact and commit/restore it into
-the cache by placing it at `state/dropwatch.sqlite3` in a manual run.
-
-### Running it somewhere else
-
-Nothing is Actions-specific. On a VM or container, schedule:
-
-```bash
-cd /srv/dropwatch && DROPWATCH_SLACK_WEBHOOK_URL=... dropwatch scan --live
-```
-
-from cron (`17 * * * *`), keeping `state/` on persistent disk. The run takes
-roughly 10 s on first mirror, ~1–2 s afterwards, for a 19,000-listing source.
-
----
-
-## Development
-
-```bash
-python -m pytest
-```
-
-The suite (92 tests) builds **real local git repositories** as fixtures and
-exercises the full path: parsing, incremental diffs, seeding, dedupe across
-runs, dry-run isolation, retrying delivery, and the CLI end to end. No network
-access and no API keys are required.
-
-Project layout:
-
-| Module | Responsibility |
-| --- | --- |
-| `dropwatch/cli.py` | argument parsing, commands, output, exit codes |
-| `dropwatch/config.py` | config loading, validation, credential hygiene |
-| `dropwatch/gitsource.py` | bare git mirrors, commit walks, blob reads |
-| `dropwatch/parsers.py` | `listings.json` and README table parsers |
-| `dropwatch/models.py` | `Listing`, `Match`, `ScanReport`, fingerprints |
-| `dropwatch/matching.py` | employer watchlist and listing filters |
-| `dropwatch/state.py` | SQLite cursors, dedupe ledger, scan history |
-| `dropwatch/notify.py` | rendering and retrying delivery |
-| `dropwatch/scanner.py` | orchestration of one scan |
-
-See [CLAUDE.md](CLAUDE.md) for architecture invariants and maintenance rules.
-
----
-
-## Troubleshooting
-
-| Symptom | Cause / fix |
-| --- | --- |
-| `none of the configured listing paths exist at <sha>` | Wrong `branch` (many sources use `dev`) or the source moved its file. Check `listing_paths`. |
-| Scan reports `baseline recorded ...` every run | State is not being persisted — check the cache restore/save steps, or `--state-dir`. |
-| Every listing announced again | The dedupe ledger was lost. Expected once after state loss; it self-corrects. |
-| `environment variable X is not set` | Add the secret and expose it in the workflow `env:` block. |
-| Nothing ever matches | Watchlist too narrow, or `terms`/`categories` filters exclude everything. Try `match_all_employers: true` in a scratch config to confirm the pipeline works. |
-| `refusing --live` | No successful scan on record. Do a dry run first, or pass `--force`. |
-
-## License
+## Licence
 
 MIT.
