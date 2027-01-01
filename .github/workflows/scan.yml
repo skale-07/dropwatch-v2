@@ -96,15 +96,44 @@ jobs:
           fi
 
       # ---- scan -------------------------------------------------------
+      - name: Resolve run mode
+        id: mode
+        run: |
+          set -uo pipefail
+          raw="${DROPWATCH_LIVE:-}"
+          flag=$(printf '%s' "$raw" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+          requested='${{ inputs.live }}'
+          case "$flag" in true|1|yes|on) enabled=yes ;; *) enabled=no ;; esac
+          if [ "$requested" = "true" ] || [ "$enabled" = "yes" ]; then
+            echo "live=true" >> "$GITHUB_OUTPUT"
+            echo "### Mode: LIVE — alerts will be delivered" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "live=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Mode: DRY RUN — no alerts will be delivered"
+              echo ""
+              echo "The repository variable \`DROPWATCH_LIVE\` reads \`${raw:-<unset>}\`."
+              echo "Scheduled runs deliver alerts only when it is \`true\`."
+              echo "Set it under Settings -> Secrets and variables -> Actions ->"
+              echo "**Variables** (not Secrets)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning title=dropwatch is not live::DROPWATCH_LIVE reads '${raw:-<unset>}'; no alerts will be delivered"
+          fi
+          if [ "$requested" = "true" ] || [ "$enabled" = "yes" ]; then
+            if [ -z "${NETLIFY_AUTH_TOKEN:-}" ] || [ -z "${NETLIFY_SITE_ID:-}" ]; then
+              echo "::notice title=dashboard deploy skipped::set the NETLIFY_AUTH_TOKEN secret and the NETLIFY_SITE_ID variable to publish the dashboard each run"
+            fi
+          fi
+
       - name: Scan (dry run)
-        if: ${{ !(inputs.live == true || env.DROPWATCH_LIVE == 'true') }}
+        if: ${{ steps.mode.outputs.live != 'true' }}
         run: |
           python -m dropwatch -v scan --dry-run --export \
             ${{ inputs.source && format('--source {0}', inputs.source) || '' }} \
             --output scan-report.json
 
       - name: Scan (live)
-        if: ${{ inputs.live == true || env.DROPWATCH_LIVE == 'true' }}
+        if: ${{ steps.mode.outputs.live == 'true' }}
         run: |
           python -m dropwatch -v scan --live --force \
             ${{ inputs.source && format('--source {0}', inputs.source) || '' }} \
@@ -123,7 +152,7 @@ jobs:
           key: dropwatch-state-${{ github.run_id }}
 
       - name: Push the state database and dataset
-        if: ${{ success() && (inputs.live == true || env.DROPWATCH_LIVE == 'true') }}
+        if: ${{ success() && steps.mode.outputs.live == 'true' }}
         run: |
           set -euo pipefail
           test -f state/dropwatch.sqlite3 || exit 0
@@ -162,7 +191,7 @@ jobs:
           du -sh .git 2>/dev/null || true
 
       - name: Deploy the dashboard to Netlify
-        if: ${{ success() && (inputs.live == true || env.DROPWATCH_LIVE == 'true') && env.NETLIFY_AUTH_TOKEN != '' && env.NETLIFY_SITE_ID != '' }}
+        if: ${{ success() && steps.mode.outputs.live == 'true' && env.NETLIFY_AUTH_TOKEN != '' && env.NETLIFY_SITE_ID != '' }}
         run: |
           npx -y netlify-cli@latest deploy \
             --prod \
