@@ -15,7 +15,7 @@ import pytest
 from dropwatch.models import JobStatus, Term
 from dropwatch.storage import LockBusy
 
-from .conftest import FakeRepo, listings_json
+from .conftest import FakeRepo, listings_json, make_job
 
 REPO = "example/test-internships"
 
@@ -615,3 +615,15 @@ def test_scan_history_records_metrics(make_scanner, repo, storage):
     ):
         assert key in metrics, key
     assert json.dumps(scans[0])  # the report round-trips as JSON
+
+
+def test_a_listing_without_an_apply_link_is_never_alerted(make_scanner):
+    """An alert whose Apply line would be empty is worse than no alert."""
+    scanner = make_scanner()
+    job = make_job(company="Verkada", title="Backend Software Engineering Intern")
+    job.priority = True
+    job.apply_url = ""
+    job.canonical_apply_url = ""
+    assert scanner._alert_candidate(job) is False
+    job.canonical_apply_url = "https://boards.greenhouse.io/verkada/jobs/1"
+    assert scanner._alert_candidate(job) is True

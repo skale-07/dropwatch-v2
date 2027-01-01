@@ -28,6 +28,7 @@ _HTML_ROW = re.compile(r"<tr\b[^>]*>(.*?)</tr>", re.IGNORECASE | re.DOTALL)
 _HTML_CELL = re.compile(r"<t([dh])\b[^>]*>(.*?)</t\1>", re.IGNORECASE | re.DOTALL)
 _HTML_TABLE = re.compile(r"<table\b[^>]*>(.*?)</table>", re.IGNORECASE | re.DOTALL)
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*$")
+_SUMMARY = re.compile(r"<summary[^>]*>(.*?)</summary>", re.IGNORECASE | re.DOTALL)
 _CLOSED_MARKERS = ("🔒", "closed", "no longer accepting", "expired")
 
 
@@ -70,6 +71,7 @@ class TableRow:
     h1: str = ""
     h2: str = ""
     h3: str = ""
+    summary: str = ""
     line: int = 0
 
     def raw(self, *names: str) -> str:
@@ -112,6 +114,29 @@ def _is_separator(cells: Sequence[str]) -> bool:
     return all(re.fullmatch(r":?-{2,}:?", c.replace(" ", "")) for c in cells if c != "")
 
 
+_REMOVED_SUMMARY = re.compile(
+    r"recently closed|no longer|left the list|removed|archive[sd]?|closed roles",
+    re.IGNORECASE,
+)
+_REMOVED_HEADERS = frozenset({"why", "closed", "removed", "reason"})
+
+
+def is_removed_listing_table(row: TableRow) -> bool:
+    """True when a row belongs to a table of listings that have *left* a feed.
+
+    Several sources keep a changelog of roles they dropped, in a table shaped
+    much like the listing table and often inside a ``<details>`` block. Those
+    rows are not openings: announcing one would point at a job the source no
+    longer carries, and the reason given ("out of scope") is the source's own
+    filtering, not the employer closing the role. Neither justifies recording
+    it as active or as closed, so adapters skip them.
+    """
+    if _REMOVED_SUMMARY.search(row.summary):
+        return True
+    headers = {h.strip().lower() for h in row.headers if h}
+    return bool(headers & _REMOVED_HEADERS)
+
+
 def iter_rows(text: str) -> Iterator[TableRow]:
     """Yield every data row of every table in a Markdown document.
 
@@ -121,6 +146,7 @@ def iter_rows(text: str) -> Iterator[TableRow]:
     """
     lines = text.splitlines()
     h1 = h2 = h3 = ""
+    summary = ""
     headers: list[str] = []
     in_pipe_table = False
     index = 0
@@ -130,10 +156,26 @@ def iter_rows(text: str) -> Iterator[TableRow]:
         line = lines[index]
         stripped = line.strip()
 
+        # <details><summary>…</summary> wraps tables that the enclosing
+        # heading does not describe: an adapter needs the summary text to tell
+        # a listing table from, say, a changelog of roles that were removed.
+        found = _SUMMARY.search(stripped)
+        if found:
+            summary = cell_text(found.group(1))
+            headers, in_pipe_table = [], False
+            index += 1
+            continue
+        if "</details>" in stripped.lower():
+            summary = ""
+            headers, in_pipe_table = [], False
+            index += 1
+            continue
+
         heading = _HEADING.match(stripped)
         if heading:
             level = len(heading.group(1))
             title = cell_text(heading.group(2))
+            summary = ""
             if level == 1:
                 h1, h2, h3 = title, "", ""
             elif level == 2:
@@ -152,7 +194,7 @@ def iter_rows(text: str) -> Iterator[TableRow]:
             if index < total:
                 block.append(lines[index])
                 index += 1
-            yield from _iter_html_rows("\n".join(block), h1, h2, h3, index)
+            yield from _iter_html_rows("\n".join(block), h1, h2, h3, index, summary)
             headers, in_pipe_table = [], False
             continue
 
@@ -172,7 +214,15 @@ def iter_rows(text: str) -> Iterator[TableRow]:
                 headers = [cell_text(c) for c in cells]
                 index += 1
                 continue
-            yield TableRow(cells=cells, headers=list(headers), h1=h1, h2=h2, h3=h3, line=index + 1)
+            yield TableRow(
+                cells=cells,
+                headers=list(headers),
+                h1=h1,
+                h2=h2,
+                h3=h3,
+                summary=summary,
+                line=index + 1,
+            )
             index += 1
             continue
 
@@ -182,7 +232,9 @@ def iter_rows(text: str) -> Iterator[TableRow]:
         index += 1
 
 
-def _iter_html_rows(block: str, h1: str, h2: str, h3: str, line: int) -> Iterator[TableRow]:
+def _iter_html_rows(
+    block: str, h1: str, h2: str, h3: str, line: int, summary: str = ""
+) -> Iterator[TableRow]:
     headers: list[str] = []
     for row_html in _HTML_ROW.findall(block):
         cells = _HTML_CELL.findall(row_html)
@@ -193,7 +245,15 @@ def _iter_html_rows(block: str, h1: str, h2: str, h3: str, line: int) -> Iterato
         if kinds == {"h"}:
             headers = [cell_text(v) for v in values]
             continue
-        yield TableRow(cells=values, headers=list(headers), h1=h1, h2=h2, h3=h3, line=line)
+        yield TableRow(
+            cells=values,
+            headers=list(headers),
+            h1=h1,
+            h2=h2,
+            h3=h3,
+            summary=summary,
+            line=line,
+        )
 
 
 def iter_html_tables(text: str) -> Iterator[str]:

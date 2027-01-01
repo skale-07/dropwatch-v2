@@ -18,3 +18,16 @@
 | Company | Role | Apply | Location | Skills | Posted |
 |---|---|---|---|---|---|
 | Woven | Software Engineer, Full Stack (Internship) 🆕 | [Apply](https://jobs.lever.co/woven-by-toyota/8a2a89e6-21ea-48ae-b62e-fec680b8aedd) | Ann Arbor, MI | Python | Dec 30, 2026 |
+
+<details>
+<summary><strong>Recently closed</strong> — 3 roles that left the list in the last 14 days</summary>
+
+_Why each one left is in the last column._
+
+| Company | Role | Cycle | Closed | Why |
+|---|---|---|---|---|
+| Verkada | Backend Software Engineering Intern 2027 | Summer 2027 | 2027-01-01 | out of scope |
+| Verkada | Mobile Software Engineering Intern 2027 | Summer 2027 | 2027-01-01 | out of scope |
+| GoFundMe | Infrastructure Security Intern (2027) | Summer 2027 | 2027-01-01 | gone from feed |
+
+</details>
