@@ -1,323 +1,478 @@
-"""Configuration loading and validation.
+"""Configuration: YAML files plus environment settings.
 
-Configuration is a YAML (or JSON) document. Secrets are NEVER stored in the
-config file: every notifier reads its endpoint/token from an environment
-variable named in the config (``url_env``, ``token_env``, ...).
+Three YAML files under ``config/`` (overridable) describe sources, priority
+companies and role classification. Secrets never live in them — every
+credential is read from the environment.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-DEFAULT_CONFIG_PATHS = (
-    "config/dropwatch.yml",
-    "config/dropwatch.yaml",
-    "config/dropwatch.json",
-)
+import yaml
 
-DEFAULT_LISTING_PATHS = (
-    ".github/scripts/listings.json",
-    "README.md",
-)
+from .normalization import normalize_company
 
-_ENV_VAR_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
+DEFAULT_CONFIG_DIR = Path("config")
 
 
 class ConfigError(ValueError):
-    """Raised when the configuration file is missing or malformed."""
+    """Raised for a missing or malformed configuration file."""
+
+
+# Keys that would put a credential or an endpoint in version control. The
+# scanner reads every secret from the environment instead (see .env.example),
+# so a configuration file has no legitimate use for any of these.
+FORBIDDEN_KEYS = frozenset(
+    {
+        "url",
+        "token",
+        "secret",
+        "password",
+        "passwd",
+        "webhook_url",
+        "api_key",
+        "apikey",
+        "access_key",
+        "private_key",
+        "bot_token",
+        "chat_id",
+        "authorization",
+        "credentials",
+    }
+)
+
+
+def _reject_credentials(node: Any, path: Path, where: str = "") -> None:
+    """Refuse any configuration that carries a credential-shaped key."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            name = str(key).strip().lower()
+            if name in FORBIDDEN_KEYS:
+                raise ConfigError(
+                    f"{path}: {where or 'top level'} contains the key {key!r}. "
+                    "Credentials and endpoints belong in environment variables, "
+                    "never in a configuration file."
+                )
+            _reject_credentials(value, path, f"{where}.{key}" if where else str(key))
+    elif isinstance(node, list):
+        for index, item in enumerate(node):
+            _reject_credentials(item, path, f"{where}[{index}]")
+
+
+def _read_yaml(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise ConfigError(f"configuration file not found: {path}")
+    try:
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{path}: invalid YAML: {exc}") from exc
+    if loaded is None:
+        return {}
+    if not isinstance(loaded, dict):
+        raise ConfigError(f"{path}: top level must be a mapping")
+    _reject_credentials(loaded, path)
+    return loaded
+
+
+def env_flag(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+# ------------------------------------------------------------------ sources
+
+
+@dataclass
+class FeedConfig:
+    path: str
+    kind: str = "markdown"
+    role: str = "primary"
+    section_terms: bool = False
+    company_from_heading: bool = False
+    category_from_heading: bool = False
+    category: str = ""
+    region: str = ""
+    cycle_hint: str | None = None
+    country_unknown: bool = False
+
+    @property
+    def is_primary(self) -> bool:
+        return self.role == "primary"
+
+    @property
+    def is_enrichment(self) -> bool:
+        return self.role == "enrichment"
+
+    @property
+    def is_fallback(self) -> bool:
+        return self.role == "fallback"
 
 
 @dataclass
 class SourceConfig:
-    """A GitHub repository to watch."""
-
+    id: str
     name: str
     repo: str
-    branch: str = "main"
-    listing_paths: tuple[str, ...] = DEFAULT_LISTING_PATHS
+    adapter: str
+    feeds: tuple[FeedConfig, ...]
+    branch_hint: str = "main"
+    cycle_hint: str = ""
+    resolve_short_urls: bool = False
     enabled: bool = True
-    max_commits_per_run: int = 200
-    clone_url: str = ""
-    # On the very first run there is no baseline commit. Notifying on the
-    # entire backlog would be useless noise, so by default the first run only
-    # records the baseline.
-    seed_without_notifying: bool = True
 
     @property
-    def url(self) -> str:
-        if self.clone_url:
-            return self.clone_url
-        return f"https://github.com/{self.repo}.git"
+    def owner(self) -> str:
+        return self.repo.split("/")[0]
 
     @property
-    def slug(self) -> str:
-        return re.sub(r"[^a-z0-9._-]+", "-", self.name.lower()).strip("-")
+    def name_only(self) -> str:
+        return self.repo.split("/")[1]
+
+    def feed(self, path: str) -> FeedConfig | None:
+        for feed in self.feeds:
+            if feed.path == path:
+                return feed
+        return None
 
 
 @dataclass
-class NotifierConfig:
-    """One notification destination.
-
-    ``kind`` is one of ``slack``, ``webhook`` or ``stdout``. Slack and webhook
-    read their URL from ``url_env``; nothing secret lives in this object.
-    """
-
-    kind: str
-    name: str = ""
-    url_env: str = ""
-    enabled: bool = True
-    headers: dict[str, str] = field(default_factory=dict)
-    header_env: dict[str, str] = field(default_factory=dict)
-    timeout_seconds: float = 15.0
-    max_attempts: int = 4
-    backoff_seconds: float = 2.0
-    backoff_max_seconds: float = 30.0
-    max_listings_per_message: int = 25
-
-    def resolved_url(self) -> str:
-        if not self.url_env:
-            return ""
-        return os.environ.get(self.url_env, "").strip()
-
-    def resolved_headers(self) -> dict[str, str]:
-        headers = dict(self.headers)
-        for header, env_name in self.header_env.items():
-            value = os.environ.get(env_name, "").strip()
-            if value:
-                headers[header] = value
-        return headers
-
-
-@dataclass
-class FilterConfig:
-    """Employer watchlist and listing filters."""
-
-    employers: tuple[str, ...] = ()
-    employer_patterns: tuple[str, ...] = ()
-    match_all_employers: bool = False
-    title_keywords: tuple[str, ...] = ()
-    title_exclude: tuple[str, ...] = ()
-    location_keywords: tuple[str, ...] = ()
-    terms: tuple[str, ...] = ()
-    categories: tuple[str, ...] = ()
-    require_active: bool = True
-    require_sponsorship: bool = False
-
-
-@dataclass
-class Config:
-    """Top-level configuration."""
-
+class SourcesConfig:
     sources: tuple[SourceConfig, ...]
-    notifiers: tuple[NotifierConfig, ...]
-    filters: FilterConfig
+    timeout_seconds: int = 30
+    max_bytes: int = 25 * 1024 * 1024
+    user_agent: str = "dropwatch/2.0"
+
+    def enabled(self) -> list[SourceConfig]:
+        return [s for s in self.sources if s.enabled]
+
+    def by_id(self, source_id: str) -> SourceConfig | None:
+        for source in self.sources:
+            if source.id == source_id:
+                return source
+        return None
+
+    @property
+    def feed_count(self) -> int:
+        return sum(len(s.feeds) for s in self.sources)
+
+
+def load_sources(path: Path) -> SourcesConfig:
+    doc = _read_yaml(path)
+    defaults = doc.get("defaults") or {}
+    raw_sources = doc.get("sources")
+    if not raw_sources or not isinstance(raw_sources, list):
+        raise ConfigError(f"{path}: 'sources' must be a non-empty list")
+
+    sources: list[SourceConfig] = []
+    seen: set[str] = set()
+    for index, raw in enumerate(raw_sources):
+        where = f"{path}: sources[{index}]"
+        if not isinstance(raw, dict):
+            raise ConfigError(f"{where} must be a mapping")
+        source_id = str(raw.get("id") or "").strip()
+        repo = str(raw.get("repo") or "").strip()
+        if not source_id:
+            raise ConfigError(f"{where}.id is required")
+        if repo.count("/") != 1:
+            raise ConfigError(f"{where}.repo must be 'owner/name', got {repo!r}")
+        if source_id in seen:
+            raise ConfigError(f"{where}: duplicate source id {source_id!r}")
+        seen.add(source_id)
+        raw_feeds = raw.get("feeds") or []
+        if not isinstance(raw_feeds, list) or not raw_feeds:
+            raise ConfigError(f"{where}.feeds must be a non-empty list")
+        feeds = []
+        for feed_index, raw_feed in enumerate(raw_feeds):
+            if not isinstance(raw_feed, dict) or not raw_feed.get("path"):
+                raise ConfigError(f"{where}.feeds[{feed_index}] needs a path")
+            kind = str(raw_feed.get("kind") or "markdown")
+            if kind not in {"markdown", "json"}:
+                raise ConfigError(
+                    f"{where}.feeds[{feed_index}].kind must be markdown or json"
+                )
+            role = str(raw_feed.get("role") or "primary")
+            if role not in {"primary", "enrichment", "fallback"}:
+                raise ConfigError(
+                    f"{where}.feeds[{feed_index}].role must be primary, "
+                    "enrichment or fallback"
+                )
+            feeds.append(
+                FeedConfig(
+                    path=str(raw_feed["path"]),
+                    kind=kind,
+                    role=role,
+                    section_terms=bool(raw_feed.get("section_terms", False)),
+                    company_from_heading=bool(raw_feed.get("company_from_heading", False)),
+                    category_from_heading=bool(raw_feed.get("category_from_heading", False)),
+                    category=str(raw_feed.get("category") or ""),
+                    region=str(raw_feed.get("region") or ""),
+                    cycle_hint=raw_feed.get("cycle_hint"),
+                    country_unknown=bool(raw_feed.get("country_unknown", False)),
+                )
+            )
+        sources.append(
+            SourceConfig(
+                id=source_id,
+                name=str(raw.get("name") or repo),
+                repo=repo,
+                adapter=str(raw.get("adapter") or source_id),
+                feeds=tuple(feeds),
+                branch_hint=str(raw.get("branch_hint") or "main"),
+                cycle_hint=str(raw.get("cycle_hint") or ""),
+                resolve_short_urls=bool(raw.get("resolve_short_urls", False)),
+                enabled=bool(raw.get("enabled", True)),
+            )
+        )
+    return SourcesConfig(
+        sources=tuple(sources),
+        timeout_seconds=int(defaults.get("timeout_seconds", 30)),
+        max_bytes=int(defaults.get("max_bytes", 25 * 1024 * 1024)),
+        user_agent=str(defaults.get("user_agent", "dropwatch/2.0")),
+    )
+
+
+# ---------------------------------------------------------------- companies
+
+
+@dataclass
+class CompanyConfig:
+    """Priority employers plus alias resolution."""
+
+    # normalized alias -> canonical display name
+    alias_map: dict[str, str] = field(default_factory=dict)
+    # normalized canonical -> display name
+    priority: dict[str, str] = field(default_factory=dict)
+    groups: dict[str, tuple[str, ...]] = field(default_factory=dict)
+
+    def canonical_name(self, company: str) -> str:
+        """Display name after alias resolution (original text if unknown)."""
+        key = normalize_company(company)
+        if not key:
+            return company.strip()
+        canonical = self.alias_map.get(key)
+        if canonical:
+            return canonical
+        if key in self.priority:
+            return self.priority[key]
+        return company.strip()
+
+    def canonical_key(self, company: str) -> str:
+        """Normalized key after alias resolution."""
+        return normalize_company(self.canonical_name(company))
+
+    def is_priority(self, company: str) -> bool:
+        """Exact match on the canonical key — never a substring match."""
+        key = self.canonical_key(company)
+        return bool(key) and key in self.priority
+
+    @property
+    def priority_count(self) -> int:
+        return len(self.priority)
+
+
+def load_companies(path: Path) -> CompanyConfig:
+    doc = _read_yaml(path)
+    aliases_raw = doc.get("aliases") or {}
+    if not isinstance(aliases_raw, dict):
+        raise ConfigError(f"{path}: 'aliases' must be a mapping")
+    alias_map: dict[str, str] = {}
+    for canonical, alternatives in aliases_raw.items():
+        canonical_name = str(canonical).strip()
+        alias_map[normalize_company(canonical_name)] = canonical_name
+        for alternative in alternatives or []:
+            alias_map[normalize_company(str(alternative))] = canonical_name
+
+    priority_raw = doc.get("priority_companies") or {}
+    if not isinstance(priority_raw, dict):
+        raise ConfigError(f"{path}: 'priority_companies' must be a mapping of groups")
+    priority: dict[str, str] = {}
+    groups: dict[str, tuple[str, ...]] = {}
+    for group, members in priority_raw.items():
+        names = tuple(str(m).strip() for m in (members or []))
+        groups[str(group)] = names
+        for name in names:
+            canonical = alias_map.get(normalize_company(name), name)
+            priority[normalize_company(canonical)] = canonical
+            # An alias listed directly as a priority company (e.g. "Cursor")
+            # must also resolve when it appears verbatim.
+            priority.setdefault(normalize_company(name), canonical)
+    if not priority:
+        raise ConfigError(f"{path}: no priority companies configured")
+    return CompanyConfig(alias_map=alias_map, priority=priority, groups=groups)
+
+
+# ----------------------------------------------------------- classification
+
+
+@dataclass
+class CategoryRules:
+    key: str
+    label: str
+    include: tuple[re.Pattern[str], ...]
+    requires_engineering_context: bool = False
+
+
+@dataclass
+class ClassificationConfig:
+    internship_markers: tuple[re.Pattern[str], ...]
+    not_internship: tuple[re.Pattern[str], ...]
+    categories: tuple[CategoryRules, ...]
+    exclude: dict[str, tuple[re.Pattern[str], ...]]
+    engineering_context: tuple[re.Pattern[str], ...]
+    excluded_category_hints: tuple[str, ...]
+
+
+def _compile_all(patterns: Any, where: str) -> tuple[re.Pattern[str], ...]:
+    if patterns is None:
+        return ()
+    if not isinstance(patterns, list):
+        raise ConfigError(f"{where} must be a list of regular expressions")
+    compiled = []
+    for pattern in patterns:
+        try:
+            compiled.append(re.compile(str(pattern), re.IGNORECASE))
+        except re.error as exc:
+            raise ConfigError(f"{where}: invalid pattern {pattern!r}: {exc}") from exc
+    return tuple(compiled)
+
+
+def load_classification(path: Path) -> ClassificationConfig:
+    doc = _read_yaml(path)
+    categories_raw = doc.get("categories") or {}
+    if not isinstance(categories_raw, dict) or not categories_raw:
+        raise ConfigError(f"{path}: 'categories' must be a non-empty mapping")
+    categories = []
+    for key, raw in categories_raw.items():
+        if not isinstance(raw, dict):
+            raise ConfigError(f"{path}: categories.{key} must be a mapping")
+        categories.append(
+            CategoryRules(
+                key=str(key),
+                label=str(raw.get("label") or key),
+                include=_compile_all(raw.get("include"), f"{path}: categories.{key}.include"),
+                requires_engineering_context=bool(
+                    raw.get("requires_engineering_context", False)
+                ),
+            )
+        )
+    exclude_raw = doc.get("exclude") or {}
+    if not isinstance(exclude_raw, dict):
+        raise ConfigError(f"{path}: 'exclude' must be a mapping of groups")
+    exclude = {
+        str(group): _compile_all(patterns, f"{path}: exclude.{group}")
+        for group, patterns in exclude_raw.items()
+    }
+    return ClassificationConfig(
+        internship_markers=_compile_all(
+            doc.get("internship_markers"), f"{path}: internship_markers"
+        ),
+        not_internship=_compile_all(doc.get("not_internship"), f"{path}: not_internship"),
+        categories=tuple(categories),
+        exclude=exclude,
+        engineering_context=_compile_all(
+            doc.get("engineering_context"), f"{path}: engineering_context"
+        ),
+        excluded_category_hints=tuple(
+            str(hint).lower() for hint in (doc.get("excluded_category_hints") or [])
+        ),
+    )
+
+
+# ------------------------------------------------------------------ runtime
+
+
+@dataclass
+class Settings:
+    """Everything the scanner needs, assembled from YAML plus environment."""
+
+    config_dir: Path
+    sources: SourcesConfig
+    companies: CompanyConfig
+    classification: ClassificationConfig
+
     state_dir: Path = Path("state")
-    state_db: str = "dropwatch.sqlite3"
-    history_limit: int = 500
-    dedupe_ttl_days: int = 120
-    path: Path | None = None
+    data_dir: Path = Path("frontend/data")
+    github_token: str = ""
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    dashboard_url: str = ""
+    scan_interval_minutes: int = 60
+    first_run_lookback_hours: int = 2
+    graduation_year: int = 2029
+    alert_all_fall_roles: bool = False
+    dry_run: bool = True
+    transport: str = "auto"
+    max_commits_per_feed: int = 200
+    verification_enabled: bool = True
+    verification_budget: int = 25
+    verification_ttl_hours: int = 72
+    http_concurrency: int = 4
 
     @property
     def db_path(self) -> Path:
-        return self.state_dir / self.state_db
+        return self.state_dir / "dropwatch.sqlite3"
 
     @property
-    def cache_dir(self) -> Path:
+    def mirror_dir(self) -> Path:
         return self.state_dir / "repos"
 
-    def enabled_sources(self) -> list[SourceConfig]:
-        return [s for s in self.sources if s.enabled]
-
-    def enabled_notifiers(self) -> list[NotifierConfig]:
-        return [n for n in self.notifiers if n.enabled]
+    @property
+    def telegram_configured(self) -> bool:
+        return bool(self.telegram_bot_token and self.telegram_chat_id)
 
 
-def _load_document(path: Path) -> dict[str, Any]:
-    text = path.read_text(encoding="utf-8")
-    if path.suffix.lower() == ".json":
-        return json.loads(text)
-    try:
-        import yaml  # type: ignore[import-untyped]
-    except ModuleNotFoundError as exc:  # pragma: no cover - env dependent
-        raise ConfigError(
-            f"PyYAML is required to read {path}. Install it (pip install -e .) "
-            "or use a .json config file."
-        ) from exc
-    loaded = yaml.safe_load(text)
-    if loaded is None:
-        return {}
-    if not isinstance(loaded, dict):
-        raise ConfigError(f"{path}: top level of the config must be a mapping")
-    return loaded
+def load_settings(
+    config_dir: str | os.PathLike[str] | None = None,
+    state_dir: str | os.PathLike[str] | None = None,
+    dry_run: bool | None = None,
+) -> Settings:
+    """Load all configuration, applying environment overrides."""
+    directory = Path(config_dir or os.environ.get("DROPWATCH_CONFIG_DIR") or DEFAULT_CONFIG_DIR)
+    sources = load_sources(directory / "sources.yaml")
+    companies = load_companies(directory / "companies.yaml")
+    classification = load_classification(directory / "classification.yaml")
 
-
-def _str_tuple(value: Any, where: str) -> tuple[str, ...]:
-    if value is None:
-        return ()
-    if isinstance(value, str):
-        return (value,)
-    if not isinstance(value, list):
-        raise ConfigError(f"{where} must be a list of strings")
-    out = []
-    for item in value:
-        if not isinstance(item, (str, int, float)):
-            raise ConfigError(f"{where} must be a list of strings")
-        out.append(str(item))
-    return tuple(out)
-
-
-def _check_env_name(name: str, where: str) -> None:
-    if not _ENV_VAR_NAME.match(name):
-        raise ConfigError(
-            f"{where}: {name!r} does not look like an environment variable name "
-            "(expected UPPER_SNAKE_CASE). Credentials must never be inlined in "
-            "the config file."
-        )
-
-
-def _parse_source(raw: Any, index: int) -> SourceConfig:
-    where = f"sources[{index}]"
-    if not isinstance(raw, dict):
-        raise ConfigError(f"{where} must be a mapping")
-    repo = raw.get("repo")
-    if not repo or not isinstance(repo, str) or repo.count("/") != 1:
-        raise ConfigError(f"{where}.repo must be given as 'owner/name'")
-    listing_paths = _str_tuple(raw.get("listing_paths"), f"{where}.listing_paths")
-    return SourceConfig(
-        name=str(raw.get("name") or repo),
-        repo=repo,
-        branch=str(raw.get("branch") or "main"),
-        listing_paths=listing_paths or DEFAULT_LISTING_PATHS,
-        enabled=bool(raw.get("enabled", True)),
-        max_commits_per_run=int(raw.get("max_commits_per_run", 200)),
-        clone_url=str(raw.get("clone_url") or ""),
-        seed_without_notifying=bool(raw.get("seed_without_notifying", True)),
+    resolved_state = Path(
+        state_dir or os.environ.get("DROPWATCH_STATE_DIR") or "state"
     )
-
-
-def _parse_notifier(raw: Any, index: int) -> NotifierConfig:
-    where = f"notifiers[{index}]"
-    if not isinstance(raw, dict):
-        raise ConfigError(f"{where} must be a mapping")
-    kind = str(raw.get("kind") or "").lower()
-    if kind not in {"slack", "webhook", "stdout"}:
-        raise ConfigError(f"{where}.kind must be one of slack, webhook, stdout")
-    for forbidden in ("url", "token", "webhook_url", "secret", "password"):
-        if forbidden in raw:
-            raise ConfigError(
-                f"{where}.{forbidden} is not allowed: point at an environment "
-                f"variable with '{where}.url_env' instead of inlining a secret."
-            )
-    url_env = str(raw.get("url_env") or "")
-    if kind in {"slack", "webhook"}:
-        if not url_env:
-            raise ConfigError(f"{where}.url_env is required for kind={kind}")
-        _check_env_name(url_env, where)
-    header_env_raw = raw.get("header_env") or {}
-    if not isinstance(header_env_raw, dict):
-        raise ConfigError(f"{where}.header_env must be a mapping")
-    header_env = {}
-    for header, env_name in header_env_raw.items():
-        _check_env_name(str(env_name), f"{where}.header_env.{header}")
-        header_env[str(header)] = str(env_name)
-    headers_raw = raw.get("headers") or {}
-    if not isinstance(headers_raw, dict):
-        raise ConfigError(f"{where}.headers must be a mapping")
-    return NotifierConfig(
-        kind=kind,
-        name=str(raw.get("name") or kind),
-        url_env=url_env,
-        enabled=bool(raw.get("enabled", True)),
-        headers={str(k): str(v) for k, v in headers_raw.items()},
-        header_env=header_env,
-        timeout_seconds=float(raw.get("timeout_seconds", 15.0)),
-        max_attempts=max(1, int(raw.get("max_attempts", 4))),
-        backoff_seconds=float(raw.get("backoff_seconds", 2.0)),
-        backoff_max_seconds=float(raw.get("backoff_max_seconds", 30.0)),
-        max_listings_per_message=max(1, int(raw.get("max_listings_per_message", 25))),
-    )
-
-
-def _parse_filters(raw: Any) -> FilterConfig:
-    if raw is None:
-        raw = {}
-    if not isinstance(raw, dict):
-        raise ConfigError("filters must be a mapping")
-    return FilterConfig(
-        employers=_str_tuple(raw.get("employers"), "filters.employers"),
-        employer_patterns=_str_tuple(
-            raw.get("employer_patterns"), "filters.employer_patterns"
-        ),
-        match_all_employers=bool(raw.get("match_all_employers", False)),
-        title_keywords=_str_tuple(raw.get("title_keywords"), "filters.title_keywords"),
-        title_exclude=_str_tuple(raw.get("title_exclude"), "filters.title_exclude"),
-        location_keywords=_str_tuple(
-            raw.get("location_keywords"), "filters.location_keywords"
-        ),
-        terms=_str_tuple(raw.get("terms"), "filters.terms"),
-        categories=_str_tuple(raw.get("categories"), "filters.categories"),
-        require_active=bool(raw.get("require_active", True)),
-        require_sponsorship=bool(raw.get("require_sponsorship", False)),
-    )
-
-
-def load_config(path: str | os.PathLike[str] | None = None) -> Config:
-    """Load and validate the configuration document.
-
-    With no path, the first existing entry of :data:`DEFAULT_CONFIG_PATHS`
-    (relative to the working directory) is used.
-    """
-    if path is None:
-        for candidate in DEFAULT_CONFIG_PATHS:
-            if Path(candidate).is_file():
-                path = candidate
-                break
-        else:
-            raise ConfigError(
-                "No config file found. Looked for: "
-                + ", ".join(DEFAULT_CONFIG_PATHS)
-                + ". Copy config/dropwatch.example.yml to config/dropwatch.yml."
-            )
-    config_path = Path(path)
-    if not config_path.is_file():
-        raise ConfigError(f"Config file not found: {config_path}")
-
-    doc = _load_document(config_path)
-
-    sources_raw = doc.get("sources")
-    if not sources_raw:
-        raise ConfigError(f"{config_path}: at least one entry in 'sources' is required")
-    if not isinstance(sources_raw, list):
-        raise ConfigError(f"{config_path}: 'sources' must be a list")
-    sources = tuple(_parse_source(raw, i) for i, raw in enumerate(sources_raw))
-
-    seen: set[str] = set()
-    for source in sources:
-        if source.slug in seen:
-            raise ConfigError(f"duplicate source name: {source.name}")
-        seen.add(source.slug)
-
-    notifiers_raw = doc.get("notifiers") or []
-    if not isinstance(notifiers_raw, list):
-        raise ConfigError(f"{config_path}: 'notifiers' must be a list")
-    notifiers = tuple(_parse_notifier(raw, i) for i, raw in enumerate(notifiers_raw))
-
-    state_raw = doc.get("state") or {}
-    if not isinstance(state_raw, dict):
-        raise ConfigError(f"{config_path}: 'state' must be a mapping")
-
-    return Config(
+    settings = Settings(
+        config_dir=directory,
         sources=sources,
-        notifiers=notifiers,
-        filters=_parse_filters(doc.get("filters")),
-        state_dir=Path(str(state_raw.get("dir") or "state")),
-        state_db=str(state_raw.get("database") or "dropwatch.sqlite3"),
-        history_limit=int(state_raw.get("history_limit", 500)),
-        dedupe_ttl_days=int(state_raw.get("dedupe_ttl_days", 120)),
-        path=config_path,
+        companies=companies,
+        classification=classification,
+        state_dir=resolved_state,
+        data_dir=Path(os.environ.get("DROPWATCH_DATA_DIR") or "frontend/data"),
+        github_token=os.environ.get("GITHUB_TOKEN", "").strip(),
+        telegram_bot_token=os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(),
+        telegram_chat_id=os.environ.get("TELEGRAM_CHAT_ID", "").strip(),
+        dashboard_url=os.environ.get("DASHBOARD_URL", "").strip(),
+        scan_interval_minutes=env_int("SCAN_INTERVAL_MINUTES", 60),
+        first_run_lookback_hours=env_int("FIRST_RUN_LOOKBACK_HOURS", 2),
+        graduation_year=env_int("GRADUATION_YEAR", 2029),
+        alert_all_fall_roles=env_flag("ALERT_ALL_FALL_ROLES", False),
+        dry_run=env_flag("DRY_RUN", True) if dry_run is None else dry_run,
+        transport=os.environ.get("DROPWATCH_TRANSPORT", "auto").strip().lower() or "auto",
+        max_commits_per_feed=env_int("DROPWATCH_MAX_COMMITS", 200),
+        verification_enabled=env_flag("DROPWATCH_VERIFY", True),
+        verification_budget=env_int("DROPWATCH_VERIFY_BUDGET", 25),
+        verification_ttl_hours=env_int("DROPWATCH_VERIFY_TTL_HOURS", 72),
+        http_concurrency=env_int("DROPWATCH_HTTP_CONCURRENCY", 4),
     )
+    return settings

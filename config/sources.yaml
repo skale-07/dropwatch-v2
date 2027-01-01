@@ -1,0 +1,179 @@
+# dropwatch source configuration.
+#
+# Ten repositories, twenty primary feed paths. The default branch is
+# discovered at runtime (`git ls-remote --symref` / the GitHub API); the
+# `branch_hint` below is only used if discovery fails, and a mismatch is
+# reported by `dropwatch sources --check`.
+#
+# adapter : the parser module under dropwatch/adapters/
+# kind    : markdown | json
+# role    : primary (produces listings) | enrichment (metadata only)
+
+defaults:
+  timeout_seconds: 30
+  max_bytes: 26214400          # 25 MiB per file
+  user_agent: "dropwatch/2.0 (+https://github.com/skale-07/dropwatch-v2)"
+
+sources:
+  - id: simplify
+    name: "SimplifyJobs / Summer2027-Internships"
+    repo: SimplifyJobs/Summer2027-Internships
+    adapter: simplify
+    branch_hint: dev
+    cycle_hint: "Summer 2027"
+    feeds:
+      - path: README.md
+        kind: markdown
+        role: primary
+        section_terms: true
+      - path: README-Off-Season.md
+        kind: markdown
+        role: primary
+        cycle_hint: ""            # off-season file spans several cycles
+      - path: .github/scripts/listings.json
+        kind: json
+        role: enrichment          # authoritative metadata, reconciled onto rows
+
+  - id: vansh
+    name: "vanshb03 / Summer2027-Internships"
+    repo: vanshb03/Summer2027-Internships
+    adapter: vansh
+    branch_hint: dev
+    cycle_hint: "Summer 2027"
+    resolve_short_urls: true
+    feeds:
+      - path: README.md
+        kind: markdown
+        role: primary
+      - path: OFFSEASON_README.md
+        kind: markdown
+        role: primary
+        cycle_hint: ""
+      - path: .github/scripts/listings.json
+        kind: json
+        role: enrichment
+
+  - id: speedyapply
+    name: "speedyapply / 2027-SWE-College-Jobs"
+    repo: speedyapply/2027-SWE-College-Jobs
+    adapter: speedyapply
+    branch_hint: main
+    # README.md is the USA *internship* list; international and new-grad
+    # listings live in other files which are deliberately not monitored.
+    feeds:
+      - path: README.md
+        kind: markdown
+        role: primary
+
+  - id: faang_tracker
+    name: "Emjumaev / FAANG-2027-Internships-Tracker"
+    repo: Emjumaev/FAANG-2027-Internships-Tracker
+    adapter: faang_tracker
+    branch_hint: main
+    feeds:
+      - path: README.md
+        kind: markdown
+        role: primary
+        company_from_heading: true
+
+  - id: zshah
+    name: "zshah101 / Automated List of 2027 Tech Internships"
+    repo: zshah101/Automated-List-Of-Summer-2027-and-Fall-2026-Tech-Internships
+    adapter: zshah
+    branch_hint: main
+    feeds:
+      - path: README.md
+        kind: markdown
+        role: primary
+        section_terms: true       # "## Summer 2027", "## Fall 2026", …
+
+  - id: applyguy
+    name: "ApplyGuy / 2027-Internships"
+    repo: ApplyGuy/2027-Internships
+    adapter: applyguy
+    branch_hint: main
+    feeds:
+      - path: data/internships.json
+        kind: json
+        role: primary
+      - path: README.md
+        kind: markdown
+        role: fallback            # parsed only if the JSON feed is missing
+
+  - id: dreamwork
+    name: "dreamworkhq / Open-Tech-Internships-2027"
+    repo: dreamworkhq/Open-Tech-Internships-2027
+    adapter: dreamwork
+    branch_hint: main
+    feeds:
+      - path: README.md
+        kind: markdown
+        role: primary
+        category_from_heading: true
+
+  - id: headcount
+    name: "HeadcountLabs / internships"
+    repo: HeadcountLabs/internships
+    adapter: headcount
+    branch_hint: main
+    feeds:
+      - path: README.md
+        kind: markdown
+        role: primary
+        category_from_heading: true
+
+  - id: surya
+    name: "SuryaHarikrishnan / 2027-internship-tracker"
+    repo: SuryaHarikrishnan/2027-internship-tracker
+    adapter: surya
+    branch_hint: master
+    feeds:
+      - path: listings/software-engineering.md
+        kind: markdown
+        role: primary
+        category: "Software Engineering"
+      - path: listings/data-science-ai-machine-learning.md
+        kind: markdown
+        role: primary
+        category: "AI / Machine Learning"
+
+  - id: startups
+    name: "Hendrikc4 / startup-internships-2027"
+    repo: Hendrikc4/startup-internships-2027
+    adapter: startups
+    branch_hint: main
+    feeds:
+      - path: regions/sf-bay-area.md
+        kind: markdown
+        role: primary
+        region: "SF Bay Area"
+      - path: regions/new-york.md
+        kind: markdown
+        role: primary
+        region: "New York"
+      - path: regions/boston.md
+        kind: markdown
+        role: primary
+        region: "Boston"
+      - path: regions/los-angeles.md
+        kind: markdown
+        role: primary
+        region: "Los Angeles"
+      - path: regions/seattle.md
+        kind: markdown
+        role: primary
+        region: "Seattle"
+      - path: regions/austin.md
+        kind: markdown
+        role: primary
+        region: "Austin"
+      - path: regions/other-us.md
+        kind: markdown
+        role: primary
+        region: "Other US"
+      - path: regions/remote.md
+        kind: markdown
+        role: primary
+        region: "Remote"
+        # Remote is NOT assumed to be US-eligible (spec §2).
+        country_unknown: true

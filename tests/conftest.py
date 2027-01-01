@@ -1,149 +1,245 @@
-"""Shared fixtures: real git repositories built on disk, and config factories."""
+"""Shared fixtures: an in-memory GitHub transport, config and storage."""
 
 from __future__ import annotations
 
 import json
-import subprocess
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
-from dropwatch.config import Config, FilterConfig, NotifierConfig, SourceConfig
+from dropwatch.config import Settings, load_settings
+from dropwatch.github_client import Commit, GitHubClient, RepoState, TransportError
+from dropwatch.http import HttpClient, HttpStats
+from dropwatch.models import Job, JobStatus, Term, TermEvidence
+from dropwatch.normalization import normalize_company, normalize_title
+from dropwatch.notifications import ConsoleNotifier
+from dropwatch.scanner import Scanner
+from dropwatch.storage import open_storage
+
+FIXTURES = Path(__file__).parent / "fixtures"
+CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 
 
-def git(args: list[str], cwd: Path) -> None:
-    subprocess.run(
-        ["git", *args],
-        cwd=str(cwd),
-        check=True,
-        capture_output=True,
-        text=True,
-        env={
-            "GIT_AUTHOR_NAME": "dropwatch-test",
-            "GIT_AUTHOR_EMAIL": "test@example.invalid",
-            "GIT_COMMITTER_NAME": "dropwatch-test",
-            "GIT_COMMITTER_EMAIL": "test@example.invalid",
-            "GIT_CONFIG_GLOBAL": "/dev/null",
-            "GIT_CONFIG_SYSTEM": "/dev/null",
-            "HOME": str(cwd),
-            "PATH": "/usr/bin:/bin:/usr/local/bin",
-        },
-    )
+def fixture(name: str) -> str:
+    return (FIXTURES / name).read_text(encoding="utf-8")
 
 
-def listing_record(company: str, title: str, **overrides) -> dict:
-    record = {
-        "id": overrides.pop("id", f"{company}-{title}".lower().replace(" ", "-")),
-        "company_name": company,
-        "title": title,
-        "url": overrides.pop("url", f"https://jobs.example.com/{company}".lower()),
-        "locations": overrides.pop("locations", ["New York, NY"]),
-        "terms": overrides.pop("terms", ["Summer 2027"]),
-        "category": overrides.pop("category", "Software"),
-        "active": overrides.pop("active", True),
-        "is_visible": overrides.pop("is_visible", True),
-        "sponsorship": overrides.pop("sponsorship", "Other"),
-        "degrees": overrides.pop("degrees", []),
-        "date_posted": overrides.pop("date_posted", 1800000000),
-    }
-    record.update(overrides)
-    return record
+# --------------------------------------------------------------- transport
 
 
-class FakeUpstream:
-    """A real git repository standing in for a listings source."""
+@dataclass
+class FakeRepo:
+    default_branch: str = "main"
+    # ordered oldest -> newest
+    commits: list[str] = field(default_factory=list)
+    trees: dict[str, dict[str, str]] = field(default_factory=dict)
+    timestamps: dict[str, int] = field(default_factory=dict)
+    compare_unavailable: bool = False
+    fail_with: str = ""
 
-    LISTING_PATH = ".github/scripts/listings.json"
-
-    def __init__(self, path: Path, branch: str = "main"):
-        self.path = path
-        self.branch = branch
-        path.mkdir(parents=True, exist_ok=True)
-        git(["init", "-q", "-b", branch], cwd=path)
-        (path / "README.md").write_text("# fake upstream\n", encoding="utf-8")
-        git(["add", "-A"], cwd=path)
-        git(["commit", "-q", "-m", "init"], cwd=path)
-
-    @property
-    def url(self) -> str:
-        return str(self.path)
-
-    def write_listings(self, records: list[dict], message: str) -> str:
-        target = self.path / self.LISTING_PATH
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(records, indent=1), encoding="utf-8")
-        git(["add", "-A"], cwd=self.path)
-        git(["commit", "-q", "-m", message], cwd=self.path)
-        return self.head
-
-    def write_readme_table(self, rows: list[tuple[str, str, str, str]], message: str) -> str:
-        lines = [
-            "# roles",
-            "",
-            "<table>",
-            "<thead><tr><th>Company</th><th>Role</th><th>Location</th>"
-            "<th>Application</th></tr></thead>",
-            "<tbody>",
-        ]
-        for company, role, location, url in rows:
-            lines.append(
-                f"<tr><td>{company}</td><td>{role}</td><td>{location}</td>"
-                f'<td><a href="{url}">Apply</a></td></tr>'
-            )
-        lines += ["</tbody>", "</table>", ""]
-        (self.path / "README.md").write_text("\n".join(lines), encoding="utf-8")
-        git(["add", "-A"], cwd=self.path)
-        git(["commit", "-q", "-m", message], cwd=self.path)
-        return self.head
-
-    def touch_unrelated(self, message: str = "unrelated change") -> str:
-        target = self.path / "NOTES.md"
-        target.write_text((target.read_text() if target.exists() else "") + "x\n")
-        git(["add", "-A"], cwd=self.path)
-        git(["commit", "-q", "-m", message], cwd=self.path)
-        return self.head
+    def commit(self, sha: str, files: dict[str, str], timestamp: int = 0) -> str:
+        tree = dict(self.trees[self.commits[-1]]) if self.commits else {}
+        tree.update(files)
+        self.trees[sha] = tree
+        self.timestamps[sha] = timestamp or (1800000000 + len(self.commits) * 3600)
+        self.commits.append(sha)
+        return sha
 
     @property
     def head(self) -> str:
-        proc = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=str(self.path),
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        return proc.stdout.strip()
+        return self.commits[-1] if self.commits else ""
+
+
+class FakeTransport:
+    """In-memory stand-in for the GitHub API / git transports."""
+
+    name = "fake"
+
+    def __init__(self, repos: dict[str, FakeRepo] | None = None):
+        self.repos: dict[str, FakeRepo] = repos or {}
+        self.reads: list[tuple[str, str, str]] = []
+        self.state_calls = 0
+
+    def add(self, repo: str, fake: FakeRepo) -> FakeRepo:
+        self.repos[repo] = fake
+        return fake
+
+    def _repo(self, repo: str) -> FakeRepo:
+        try:
+            fake = self.repos[repo]
+        except KeyError:
+            raise TransportError(f"{repo}: unknown repository") from None
+        if fake.fail_with:
+            raise TransportError(fake.fail_with)
+        return fake
+
+    def repo_state(self, repo: str, branch_hint: str, etag: str = "") -> RepoState:
+        self.state_calls += 1
+        fake = self._repo(repo)
+        return RepoState(repo, fake.default_branch, fake.head, etag=f"W/{fake.head}")
+
+    def commits_between(self, repo, branch, base, head, paths, limit):
+        fake = self._repo(repo)
+        if base not in fake.commits:
+            return []
+        start = fake.commits.index(base) + 1
+        out = []
+        for sha in fake.commits[start : start + limit]:
+            touched = tuple(
+                path
+                for path, text in fake.trees[sha].items()
+                if text != fake.trees[fake.commits[fake.commits.index(sha) - 1]].get(path)
+            )
+            out.append(Commit(sha=sha, timestamp=fake.timestamps[sha], paths=touched))
+        return out
+
+    def changed_paths(self, repo, base, head):
+        fake = self._repo(repo)
+        if fake.compare_unavailable or base not in fake.trees:
+            return None  # truncated / unavailable diff -> snapshot fallback
+        before, after = fake.trees[base], fake.trees[head]
+        return {
+            path
+            for path in set(before) | set(after)
+            if before.get(path) != after.get(path)
+        }
+
+    def read_file(self, repo, ref, path):
+        fake = self._repo(repo)
+        return fake.trees.get(ref, {}).get(path)
+
+    def commit_before(self, repo, branch, when_iso):
+        fake = self._repo(repo)
+        from datetime import datetime
+
+        cutoff = datetime.fromisoformat(when_iso).timestamp()
+        chosen = ""
+        for sha in fake.commits:
+            if fake.timestamps[sha] <= cutoff:
+                chosen = sha
+        return chosen
+
+
+# ------------------------------------------------------------------ config
+
+
+SOURCES_YAML = """
+defaults:
+  timeout_seconds: 5
+sources:
+  - id: testsrc
+    name: Test Source
+    repo: example/test-internships
+    adapter: simplify
+    branch_hint: main
+    cycle_hint: "Summer 2027"
+    feeds:
+      - path: README.md
+        kind: markdown
+        role: primary
+      - path: .github/scripts/listings.json
+        kind: json
+        role: enrichment
+"""
 
 
 @pytest.fixture
-def upstream(tmp_path: Path) -> FakeUpstream:
-    return FakeUpstream(tmp_path / "upstream")
+def config_dir(tmp_path: Path) -> Path:
+    directory = tmp_path / "config"
+    directory.mkdir()
+    (directory / "sources.yaml").write_text(SOURCES_YAML, encoding="utf-8")
+    for name in ("companies.yaml", "classification.yaml"):
+        (directory / name).write_text(
+            (CONFIG_DIR / name).read_text(encoding="utf-8"), encoding="utf-8"
+        )
+    return directory
 
 
 @pytest.fixture
-def make_config(tmp_path: Path):
-    def _make(
-        upstream: FakeUpstream,
-        employers: tuple[str, ...] = ("Stripe",),
-        notifiers: tuple[NotifierConfig, ...] = (),
-        **source_kwargs,
-    ) -> Config:
-        source = SourceConfig(
-            name=source_kwargs.pop("name", "test-source"),
-            repo="example/fake",
-            branch=upstream.branch,
-            clone_url=upstream.url,
-            listing_paths=source_kwargs.pop(
-                "listing_paths", (FakeUpstream.LISTING_PATH, "README.md")
-            ),
-            **source_kwargs,
-        )
-        return Config(
-            sources=(source,),
-            notifiers=notifiers,
-            filters=FilterConfig(employers=employers, require_active=True),
-            state_dir=tmp_path / "state",
-            path=tmp_path / "dropwatch.yml",
+def settings(config_dir: Path, tmp_path: Path, monkeypatch) -> Settings:
+    for name in (
+        "GITHUB_TOKEN",
+        "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_CHAT_ID",
+        "DASHBOARD_URL",
+        "ALERT_ALL_FALL_ROLES",
+        "DRY_RUN",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    loaded = load_settings(config_dir=config_dir, state_dir=tmp_path / "state")
+    loaded.data_dir = tmp_path / "data"
+    loaded.first_run_lookback_hours = 2
+    loaded.verification_enabled = False
+    return loaded
+
+
+@pytest.fixture
+def storage(settings: Settings):
+    with open_storage(settings.db_path) as store:
+        yield store
+
+
+@pytest.fixture
+def http() -> HttpClient:
+    client = HttpClient(stats=HttpStats())
+
+    def refuse(*args, **kwargs):  # tests must never touch the network
+        raise AssertionError("unexpected network access in a test")
+
+    client.request = refuse  # type: ignore[assignment]
+    return client
+
+
+@pytest.fixture
+def transport() -> FakeTransport:
+    return FakeTransport()
+
+
+@pytest.fixture
+def make_scanner(settings, storage, http, transport):
+    def _make(dry_run: bool = False, notifier=None) -> Scanner:
+        client = GitHubClient(transport=transport)
+        return Scanner(
+            settings,
+            storage,
+            client,
+            http,
+            notifier or ConsoleNotifier(printer=lambda _text: None),
+            dry_run=dry_run,
         )
 
     return _make
+
+
+# ------------------------------------------------------------- job helpers
+
+
+def make_job(**kwargs) -> Job:
+    base = dict(
+        company="Stripe",
+        normalized_company="stripe",
+        title="Software Engineer Intern",
+        normalized_title="software engineer intern",
+        category="Software Engineering",
+        locations=["New York, NY"],
+        country="US",
+        term=Term.SUMMER_2027,
+        term_evidence=TermEvidence.TITLE,
+        status=JobStatus.ACTIVE,
+        first_seen_at="2027-01-01T00:00:00+00:00",
+        last_seen_at="2027-01-01T00:00:00+00:00",
+    )
+    base.update(kwargs)
+    if "normalized_company" not in kwargs:
+        base["normalized_company"] = normalize_company(base["company"])
+    if "normalized_title" not in kwargs:
+        base["normalized_title"] = normalize_title(base["title"])
+    job = Job(**base)
+    if not job.job_id:
+        job.job_id = job.compute_job_id()
+    return job
+
+
+def listings_json(records: list[dict]) -> str:
+    return json.dumps(records, indent=1)

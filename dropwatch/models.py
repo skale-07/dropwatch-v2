@@ -1,242 +1,297 @@
-"""Core value types shared across dropwatch modules."""
+"""Unified data model for dropwatch.
+
+Two layers:
+
+* :class:`RawRecord` -- whatever an adapter could read out of one source file
+  row, before normalization. Adapters produce these and nothing else.
+* :class:`Job` -- the normalized, deduplicated record the rest of the system
+  works with, stored in SQLite and published to the dashboard.
+"""
 
 from __future__ import annotations
 
 import hashlib
-import re
-from dataclasses import dataclass, field, replace
+import json
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from enum import Enum
 from typing import Any, Iterable
 
-_WHITESPACE = re.compile(r"\s+")
-_NON_ALNUM = re.compile(r"[^a-z0-9]+")
-_COMPANY_SUFFIXES = (
-    "incorporated",
-    "corporation",
-    "limited",
-    "holdings",
-    "group",
-    "labs",
-    "inc",
-    "llc",
-    "ltd",
-    "plc",
-    "co",
-    "corp",
-    "the",
-)
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(microsecond=0)
 
 
-def normalize_text(value: str | None) -> str:
-    """Collapse whitespace and strip, tolerating None."""
-    if not value:
-        return ""
-    return _WHITESPACE.sub(" ", str(value)).strip()
+def utcnow_iso() -> str:
+    return utcnow().isoformat()
 
 
-def normalize_company(value: str | None) -> str:
-    """Normalize an employer name for watchlist comparison.
-
-    Lowercases, drops punctuation and common corporate suffixes so that
-    ``Stripe, Inc.`` and ``stripe`` compare equal.
-    """
-    slug = _NON_ALNUM.sub(" ", normalize_text(value).lower()).strip()
-    if not slug:
-        return ""
-    parts = [p for p in slug.split(" ") if p]
-    while len(parts) > 1 and parts[-1] in _COMPANY_SUFFIXES:
-        parts.pop()
-    while len(parts) > 1 and parts[0] in _COMPANY_SUFFIXES:
-        parts.pop(0)
-    return " ".join(parts)
+def iso(value: datetime | None) -> str:
+    return value.replace(microsecond=0).isoformat() if value else ""
 
 
-def _as_list(value: Any) -> list[str]:
-    if value is None:
-        return []
-    if isinstance(value, str):
-        return [normalize_text(value)] if value.strip() else []
-    if isinstance(value, Iterable):
-        return [normalize_text(v) for v in value if normalize_text(v)]
-    return [normalize_text(value)]
+class Term(str, Enum):
+    """Recruiting cycle a listing belongs to."""
+
+    FALL_2027 = "fall_2027"
+    SUMMER_2027 = "summer_2027"
+    UNKNOWN = "unknown"
+    OTHER = "other"  # a cycle we explicitly do not want (Fall 2026, Summer 2028…)
+
+    @property
+    def is_target(self) -> bool:
+        return self in (Term.FALL_2027, Term.SUMMER_2027)
+
+    @property
+    def label(self) -> str:
+        return {
+            Term.FALL_2027: "Fall 2027",
+            Term.SUMMER_2027: "Summer 2027",
+            Term.UNKNOWN: "Unknown",
+            Term.OTHER: "Other cycle",
+        }[self]
+
+    @property
+    def rank(self) -> int:
+        """Lower sorts first: Fall 2027 outranks Summer 2027."""
+        return {
+            Term.FALL_2027: 0,
+            Term.SUMMER_2027: 1,
+            Term.UNKNOWN: 2,
+            Term.OTHER: 3,
+        }[self]
 
 
-@dataclass(frozen=True)
-class Listing:
-    """A single internship posting observed in a source repository."""
+class TermEvidence(str, Enum):
+    """Where a term came from, most reliable first (see spec §3)."""
 
-    source: str
+    EMPLOYER_DESCRIPTION = "employer_description"
+    STRUCTURED_METADATA = "structured_metadata"
+    TITLE = "title"
+    SOURCE_SECTION = "source_section"
+    SOURCE_CYCLE = "source_cycle"
+    NONE = "none"
+
+    @property
+    def strength(self) -> int:
+        order = {
+            TermEvidence.EMPLOYER_DESCRIPTION: 1,
+            TermEvidence.STRUCTURED_METADATA: 2,
+            TermEvidence.TITLE: 3,
+            TermEvidence.SOURCE_SECTION: 4,
+            TermEvidence.SOURCE_CYCLE: 5,
+            TermEvidence.NONE: 99,
+        }
+        return order[self]
+
+
+class Eligibility(str, Enum):
+    ELIGIBLE = "eligible"
+    LIKELY_ELIGIBLE = "likely_eligible"
+    UNKNOWN = "unknown"
+    INELIGIBLE = "ineligible"
+
+
+class VerificationStatus(str, Enum):
+    UNVERIFIED = "unverified"
+    VERIFIED_OPEN = "verified_open"
+    VERIFIED_CLOSED = "verified_closed"
+    UNREACHABLE = "unreachable"
+    SKIPPED = "skipped"
+
+
+class JobStatus(str, Enum):
+    ACTIVE = "active"
+    CLOSED = "closed"
+    UNKNOWN = "unknown"
+
+
+@dataclass
+class RawRecord:
+    """One listing as an adapter read it, before normalization."""
+
+    source_id: str
+    feed_path: str
     company: str
     title: str
-    url: str = ""
-    locations: tuple[str, ...] = ()
-    terms: tuple[str, ...] = ()
-    category: str = ""
-    sponsorship: str = ""
-    degrees: tuple[str, ...] = ()
-    active: bool = True
-    listing_id: str = ""
-    date_posted: int | None = None
-    commit: str = ""
-    commit_time: int | None = None
+    apply_url: str = ""
+    locations: list[str] = field(default_factory=list)
+    section: str = ""
+    source_record_id: str = ""
+    term_text: str = ""
+    posted_text: str = ""
+    posted_at: str = ""
+    degree_text: str = ""
+    category_hint: str = ""
+    closed: bool = False
+    extra: dict[str, Any] = field(default_factory=dict)
 
-    @property
-    def company_key(self) -> str:
-        return normalize_company(self.company)
-
-    @property
     def fingerprint(self) -> str:
-        """Stable identity used for cross-run deduplication.
+        """Stable identity of this row *within its feed*.
 
-        Prefers the upstream listing id (stable across README regeneration);
-        falls back to a hash of the identifying fields so that README-only
-        sources still dedupe correctly.
+        Used for feed-snapshot diffing, so it must ignore the volatile parts
+        of a row (age counters, ordering, tracking parameters).
         """
-        if self.listing_id:
-            basis = f"{self.source}|id:{self.listing_id}"
+        basis = "|".join(
+            [
+                self.source_id,
+                self.feed_path,
+                self.company.strip().lower(),
+                self.title.strip().lower(),
+                (self.source_record_id or self.apply_url).strip().lower(),
+            ]
+        )
+        return hashlib.sha1(basis.encode("utf-8")).hexdigest()[:20]
+
+
+@dataclass
+class SourceRef:
+    """Where a normalized job was seen."""
+
+    source_id: str
+    feed_path: str
+    record_id: str = ""
+    url: str = ""
+
+    def key(self) -> str:
+        return f"{self.source_id}:{self.feed_path}:{self.record_id or self.url}"
+
+
+@dataclass
+class Job:
+    """The normalized job record (spec §9)."""
+
+    job_id: str = ""
+    employer_job_id: str = ""
+    company: str = ""
+    normalized_company: str = ""
+    title: str = ""
+    normalized_title: str = ""
+    category: str = ""
+    locations: list[str] = field(default_factory=list)
+    country: str = ""
+    term: Term = Term.UNKNOWN
+    term_evidence: TermEvidence = TermEvidence.NONE
+    apply_url: str = ""
+    canonical_apply_url: str = ""
+    source_urls: list[str] = field(default_factory=list)
+    source_repositories: list[str] = field(default_factory=list)
+    source_record_ids: list[str] = field(default_factory=list)
+    employer_posted_at: str = ""
+    first_seen_at: str = ""
+    last_seen_at: str = ""
+    last_verified_at: str = ""
+    status: JobStatus = JobStatus.ACTIVE
+    degree_eligibility: str = ""
+    graduation_year_eligibility: str = ""
+    verification_status: VerificationStatus = VerificationStatus.UNVERIFIED
+    priority: bool = False
+    alert_sent_at: str = ""
+    # Supporting detail, not part of the required field list.
+    ats: str = ""
+    term_detail: str = ""
+    eligibility: Eligibility = Eligibility.UNKNOWN
+    eligibility_reason: str = ""
+    classification_reason: str = ""
+    notes: list[str] = field(default_factory=list)
+
+    # -- identity ----------------------------------------------------------
+
+    def compute_job_id(self) -> str:
+        """Deterministic id from the strongest identity available."""
+        if self.normalized_company and self.employer_job_id:
+            basis = f"ats:{self.normalized_company}:{self.employer_job_id.lower()}"
+        elif self.canonical_apply_url:
+            basis = f"url:{self.canonical_apply_url}"
         else:
-            basis = "|".join(
+            basis = "fuzzy:" + "|".join(
                 [
-                    self.source,
-                    self.company_key,
-                    normalize_text(self.title).lower(),
-                    self.url.strip().lower(),
+                    self.normalized_company,
+                    self.normalized_title,
+                    self.term.value,
                     ",".join(sorted(loc.lower() for loc in self.locations)),
                 ]
             )
-        return hashlib.sha256(basis.encode("utf-8")).hexdigest()[:32]
+        return hashlib.sha1(basis.encode("utf-8")).hexdigest()[:24]
+
+    # -- presentation ------------------------------------------------------
 
     @property
     def location_text(self) -> str:
-        return ", ".join(self.locations) if self.locations else "Unspecified"
+        if not self.locations:
+            return "Unspecified"
+        if len(self.locations) <= 3:
+            return ", ".join(self.locations)
+        return ", ".join(self.locations[:3]) + f" +{len(self.locations) - 3}"
+
+    @property
+    def is_alertable_term(self) -> bool:
+        return self.term.is_target
+
+    # -- serialization -----------------------------------------------------
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "source": self.source,
-            "company": self.company,
-            "title": self.title,
-            "url": self.url,
-            "locations": list(self.locations),
-            "terms": list(self.terms),
-            "category": self.category,
-            "sponsorship": self.sponsorship,
-            "degrees": list(self.degrees),
-            "active": self.active,
-            "listing_id": self.listing_id,
-            "date_posted": self.date_posted,
-            "commit": self.commit,
-            "commit_time": self.commit_time,
-            "fingerprint": self.fingerprint,
-        }
-
-    def with_commit(self, commit: str, commit_time: int | None = None) -> "Listing":
-        """A copy attributed to the commit that introduced it."""
-        return replace(self, commit=commit, commit_time=commit_time)
-
-    @classmethod
-    def from_mapping(cls, source: str, raw: dict[str, Any]) -> "Listing":
-        """Build a Listing from an upstream ``listings.json`` record."""
-        return cls(
-            source=source,
-            company=normalize_text(raw.get("company_name") or raw.get("company")),
-            title=normalize_text(raw.get("title") or raw.get("role")),
-            url=normalize_text(raw.get("url")),
-            locations=tuple(_as_list(raw.get("locations") or raw.get("location"))),
-            terms=tuple(_as_list(raw.get("terms"))),
-            category=normalize_text(raw.get("category")),
-            sponsorship=normalize_text(raw.get("sponsorship")),
-            degrees=tuple(_as_list(raw.get("degrees"))),
-            active=bool(raw.get("active", True)) and bool(raw.get("is_visible", True)),
-            listing_id=normalize_text(raw.get("id")),
-            date_posted=_as_int(raw.get("date_posted")),
-        )
-
-
-def _as_int(value: Any) -> int | None:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-
-@dataclass
-class Match:
-    """A listing that passed the filters, with the reason it was kept."""
-
-    listing: Listing
-    reasons: list[str] = field(default_factory=list)
-    watchlist_entry: str = ""
-
-    def to_dict(self) -> dict[str, Any]:
-        data = self.listing.to_dict()
-        data["match_reasons"] = list(self.reasons)
-        data["watchlist_entry"] = self.watchlist_entry
+        data = asdict(self)
+        for key in ("term", "term_evidence", "status", "verification_status", "eligibility"):
+            value = getattr(self, key)
+            data[key] = value.value if isinstance(value, Enum) else value
         return data
 
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), separators=(",", ":"), sort_keys=True)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Job":
+        payload = dict(data)
+        payload["term"] = Term(payload.get("term") or Term.UNKNOWN.value)
+        payload["term_evidence"] = TermEvidence(
+            payload.get("term_evidence") or TermEvidence.NONE.value
+        )
+        payload["status"] = JobStatus(payload.get("status") or JobStatus.ACTIVE.value)
+        payload["verification_status"] = VerificationStatus(
+            payload.get("verification_status") or VerificationStatus.UNVERIFIED.value
+        )
+        payload["eligibility"] = Eligibility(
+            payload.get("eligibility") or Eligibility.UNKNOWN.value
+        )
+        known = {f for f in cls.__dataclass_fields__}  # noqa: SLF001
+        return cls(**{k: v for k, v in payload.items() if k in known})
+
+
+def merge_lists(*values: Iterable[str]) -> list[str]:
+    """Union of string lists, order-preserving and de-duplicated."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        for item in value or []:
+            key = item.strip()
+            if key and key.lower() not in seen:
+                seen.add(key.lower())
+                out.append(key)
+    return out
+
 
 @dataclass
-class SourceResult:
-    """Per-source outcome of one scan."""
+class ScanMetrics:
+    """Per-run instrumentation (spec §15)."""
 
-    source: str
-    from_commit: str = ""
-    to_commit: str = ""
-    commits_examined: int = 0
-    listings_seen: int = 0
-    new_listings: int = 0
-    matches: list[Match] = field(default_factory=list)
-    error: str = ""
-    skipped: str = ""
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "source": self.source,
-            "from_commit": self.from_commit,
-            "to_commit": self.to_commit,
-            "commits_examined": self.commits_examined,
-            "listings_seen": self.listings_seen,
-            "new_listings": self.new_listings,
-            "matches": [m.to_dict() for m in self.matches],
-            "error": self.error,
-            "skipped": self.skipped,
-        }
-
-
-@dataclass
-class ScanReport:
-    """Whole-run outcome, persisted to scan history and rendered to the CLI."""
-
-    started_at: str
+    started_at: str = field(default_factory=utcnow_iso)
     finished_at: str = ""
+    requests_issued: int = 0
+    bytes_downloaded: int = 0
+    repos_skipped_unchanged: int = 0
+    repos_checked: int = 0
+    files_parsed: int = 0
+    records_parsed: int = 0
+    candidates_found: int = 0
+    duplicates_excluded: int = 0
+    employer_pages_checked: int = 0
+    alerts_delivered: int = 0
+    alerts_queued: int = 0
+    feed_failures: int = 0
+    duration_seconds: float = 0.0
     dry_run: bool = True
-    sources: list[SourceResult] = field(default_factory=list)
-    notified: int = 0
-    suppressed_duplicates: int = 0
-    notification_errors: list[str] = field(default_factory=list)
-
-    @property
-    def matches(self) -> list[Match]:
-        out: list[Match] = []
-        for result in self.sources:
-            out.extend(result.matches)
-        return out
-
-    @property
-    def ok(self) -> bool:
-        return not any(s.error for s in self.sources) and not self.notification_errors
+    notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "started_at": self.started_at,
-            "finished_at": self.finished_at,
-            "dry_run": self.dry_run,
-            "sources": [s.to_dict() for s in self.sources],
-            "notified": self.notified,
-            "suppressed_duplicates": self.suppressed_duplicates,
-            "notification_errors": list(self.notification_errors),
-            "ok": self.ok,
-        }
-
-
-def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+        return asdict(self)

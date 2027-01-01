@@ -222,3 +222,8 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 state/
+
+# dropwatch runtime state and the generated dashboard dataset
+state/
+frontend/data/
+scan-report.json

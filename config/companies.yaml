@@ -1,0 +1,116 @@
+# Priority employers and alias normalization.
+#
+# Matching is exact on the NORMALIZED company name (lowercase, punctuation and
+# legal suffixes removed) after alias resolution. Substring matching is never
+# used, so "Salesforce Developer Intern" at another employer does not count as
+# a Salesforce role, and a startup that runs on Databricks is not Databricks.
+
+# canonical display name -> alternative names seen in the wild
+aliases:
+  Amazon:
+    - AWS
+    - Amazon Web Services
+    - AWS Amazon Web Services
+    - Amazon Web Services (AWS)
+    - Amazon.com Services LLC
+    - Amazon.com
+    - Amazon Dev Center
+    - Amazon Robotics
+  Google:
+    - Google LLC
+    - Google DeepMind
+    - Alphabet
+    - YouTube
+  Meta:
+    - Meta Platforms
+    - Facebook
+    - Meta Platforms, Inc.
+  Microsoft:
+    - Microsoft Corporation
+  Anysphere:
+    - Cursor
+    - Anysphere (Cursor)
+  Cognition:
+    - Cognition AI
+    - Cognition Labs
+  Datadog:
+    - Datadog Inc.
+  OpenAI:
+    - OpenAI Inc.
+    - OpenAI, Inc.
+  LinkedIn:
+    - LinkedIn Corporation
+  NVIDIA:
+    - Nvidia Corporation
+  Block:
+    - Square
+    - Block, Inc.
+    - Cash App
+  Salesforce:
+    - Salesforce.com
+    - Slack Technologies
+  Scale AI:
+    - Scale
+  Ambience Healthcare:
+    - Ambience
+  Ramp:
+    - Ramp Financial
+  Apple:
+    - Apple Inc.
+  Tesla:
+    - Tesla Motors
+  SpaceX:
+    - Space Exploration Technologies
+  Waymo:
+    - Waymo LLC
+  Palantir:
+    - Palantir Technologies
+
+priority_companies:
+  major_technology:
+    - Google
+    - Amazon
+    - Meta
+    - Microsoft
+    - Apple
+    - NVIDIA
+    - LinkedIn
+    - Salesforce
+    - Adobe
+    - Netflix
+    - Uber
+    - Airbnb
+    - DoorDash
+    - Intuit
+    - Pinterest
+  ai_infrastructure_enterprise:
+    - OpenAI
+    - Anthropic
+    - Databricks
+    - Cloudflare
+    - Snowflake
+    - Palantir
+    - Datadog
+    - Cursor
+    - Anysphere
+    - Cognition
+    - Scale AI
+    - AMD
+    - Figma
+    - Roblox
+  fintech_commerce:
+    - Ramp
+    - Stripe
+    - Coinbase
+    - Block
+    - Shopify
+  healthcare_ai_and_other:
+    - Abridge
+    - Harvey
+    - Ambience Healthcare
+    - OpenEvidence
+    - Tesla
+    - SpaceX
+    - Waymo
+    - Verkada
+    - Notion
