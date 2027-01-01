@@ -150,8 +150,11 @@ lock in SQLite, so a second process on the same database exits rather than
 double-processing.
 
 State is persisted twice: an `actions/cache` entry (database plus git
-mirrors, fast path) and a `dropwatch-state` branch carrying the database and a
-ready-to-serve copy of the dashboard (durable path, survives cache eviction).
+mirrors, fast path) and a `dropwatch-state` branch carrying the compacted,
+gzipped database and a ready-to-serve copy of the dashboard (durable path,
+survives cache eviction). That branch is rewritten as a single commit on every
+run — an hourly job that appended would add a multi-megabyte blob to the
+repository 24 times a day. It holds generated state only.
 If both are lost, the next run re-seeds: it repopulates the dashboard and
 alerts on nothing.
 
