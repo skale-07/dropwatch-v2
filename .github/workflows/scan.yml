@@ -5,14 +5,14 @@ name: dropwatch scan
 # schedulers would process the same commits twice.
 on:
   schedule:
-    # Two attempts an hour, not two schedulers: GitHub delays and silently
-    # drops scheduled runs on free-tier private repositories, and on
-    # 2027-01-01 it honoured one slot in twelve. A second attempt halves the
-    # gap when a slot is dropped and costs one billed minute; the concurrency
-    # group and the SQLite run lock keep two runs from overlapping, and a run
-    # whose sources are unchanged does almost nothing.
-    - cron: "17 * * * *"   # off the hour to avoid the rush
-    - cron: "47 * * * *"
+    # Four attempts an hour, one scheduler. GitHub delays and silently drops
+    # scheduled runs: on 2027-01-01 it honoured one slot in twelve, and
+    # doubling the attempts changed nothing, so the only remaining lever is
+    # attempting more often. Actions minutes are free on a public repository,
+    # and a run whose sources are all unchanged costs ten API calls and
+    # finishes in seconds. The concurrency group and the SQLite run lock keep
+    # two runs from overlapping. Offset from the hour to miss the rush.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
     inputs:
       live:
