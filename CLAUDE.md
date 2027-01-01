@@ -127,6 +127,12 @@ re-announcement. Don't, unless you bump the schema and say so in the PR.
   `master`.
 * **Upstream changes its format**: extend the adapter and add a fixture test.
   Never "fix" parsing by loosening a filter.
+* **Removal changelogs**: several sources keep a table of listings they
+  dropped, shaped like the listing table and often inside `<details>`. Those
+  rows are not openings. `base.is_removed_listing_table` recognises them from
+  the `<summary>` text and the header names; call it in any adapter whose
+  source grows one. An alert also requires an apply link
+  (`scanner._alert_candidate`), so a linkless row can never be announced.
 * **Changing classification**: every new rule needs a keep case and a drop
   case in `tests/test_classification.py`. A title containing "AI", "data",
   "technology" or "engineering" must not qualify on its own.

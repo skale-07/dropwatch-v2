@@ -1,5 +1,10 @@
 """zshah101 / Automated list of 2027 tech internships.
 
+The file also carries a "Recently closed" changelog inside a ``<details>``
+block, shaped like the listing table (Company | Role | Cycle | Closed | Why).
+Those rows are roles the source dropped, not openings, and they carry no apply
+link; ``is_removed_listing_table`` keeps them out.
+
 Sections name the recruiting cycle: ``## Summer 2027``, ``## Fall 2026`` and
 ``## Recently posted — cycle not stated``. The section is authoritative term
 evidence for the first two and deliberately produces *no* term evidence for
@@ -12,7 +17,14 @@ import re
 
 from ..config import FeedConfig
 from ..normalization import clean_text
-from .base import Adapter, ParseResult, cell_is_closed, cell_link, iter_rows
+from .base import (
+    Adapter,
+    ParseResult,
+    cell_is_closed,
+    cell_link,
+    is_removed_listing_table,
+    iter_rows,
+)
 
 _CYCLE_SECTION = re.compile(
     r"^(summer|fall|autumn|spring|winter)\s+(20\d{2})", re.IGNORECASE
@@ -30,6 +42,8 @@ class ZshahAdapter(Adapter):
             headers = {h.strip().lower() for h in row.headers if h}
             if "role" not in headers or "company" not in headers:
                 continue  # the intro tables are prose, not listings
+            if is_removed_listing_table(row):
+                continue  # the "Recently closed" changelog, not openings
             section = clean_text(row.h2)
             company = self.resolve_company(row.text("Company"), previous_company)
             if company:

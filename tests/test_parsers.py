@@ -163,6 +163,24 @@ def test_zshah_section_supplies_the_cycle():
     assert "gh_jid=8470421" in rows["Nuro"].apply_url
 
 
+def test_zshah_ignores_the_recently_closed_changelog():
+    """Roles the source dropped are not openings and must never alert.
+
+    The changelog table is shaped like a listing table (Company | Role |
+    Cycle | Closed | Why) and sits inside a <details> block, so both the
+    summary text and the header names have to be enough to recognise it.
+    """
+    result = parse("zshah", fixture("zshah_readme.md"))
+    companies = {r.company for r in result.records}
+    assert "Verkada" not in companies
+    assert "GoFundMe" not in companies
+    titles = {r.title for r in result.records}
+    assert not any("Backend Software Engineering Intern" in t for t in titles)
+    # Rows with no apply link are exactly what the changelog produced, so the
+    # surviving rows should all carry one.
+    assert all(r.apply_url for r in result.records)
+
+
 # ---------------------------------------------------------------- applyguy
 
 

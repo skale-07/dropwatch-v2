@@ -563,6 +563,11 @@ class Scanner:
     def _alert_candidate(self, job: Job, post_verification: bool = False) -> bool:
         if job.status is not JobStatus.ACTIVE:
             return False
+        if not job.canonical_apply_url:
+            # An alert exists to hand over a link. A listing parsed without
+            # one is a parsing fault or a feed's own bookkeeping row, so it
+            # stays on the dashboard for review and is never announced.
+            return False
         if not job.term.is_target:
             return False
         if job.eligibility is Eligibility.INELIGIBLE:
