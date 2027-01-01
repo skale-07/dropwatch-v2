@@ -175,10 +175,14 @@ branch root, so a host that serves `docs/` never serves the database.
 
 To publish it:
 
-* **Netlify** (works with a private repository): New site → import from
-  GitHub → pick this repository → set the production branch to
-  `dropwatch-state`. The committed `netlify.toml` already sets
-  `publish = "docs"` and no build command. Every hourly run redeploys it.
+* **Netlify, pushed by the workflow** (no repository link needed): create a
+  personal access token in Netlify → User settings → Applications, add it as
+  the repository secret `NETLIFY_AUTH_TOKEN`, and add the site's API ID as the
+  repository variable `NETLIFY_SITE_ID`. Each live run then deploys
+  `frontend/` to that site. Without both, the step is skipped.
+* **Netlify, linked to the branch**: New site → import from GitHub → pick this
+  repository → production branch `dropwatch-state`. The generated
+  `netlify.toml` already sets `publish = "docs"` with no build command.
 * **GitHub Pages**: Settings → Pages → branch `dropwatch-state`, folder
   `/docs`. Pages on a private repository requires a paid plan.
 
