@@ -160,12 +160,14 @@ missing alert. The value is read case-insensitively and may be `true`, `1`,
 | Secrets | `TELEGRAM_CHAT_ID` | your numeric chat id |
 | Secrets | `NETLIFY_AUTH_TOKEN` | optional; see below |
 | Variables | `DROPWATCH_LIVE` | `true` to deliver alerts on schedule |
-| Variables | `NETLIFY_SITE_ID` | optional; the site's API ID |
+| Variables | `NETLIFY_SITE_ID` | optional; overrides the site id in the workflow |
 
 Both tabs live under **Settings → Secrets and variables → Actions**.
 `DROPWATCH_LIVE` and `NETLIFY_SITE_ID` are read from either tab, so putting
 one in Secrets by mistake still works; the names must match exactly. The run
-summary names anything it found empty.
+summary names anything it found empty. The Netlify site id is committed in the
+workflow as a default — it identifies a site and authorises nothing, so the
+token is the only Netlify setting that has to be configured.
 
 To create a Netlify token: open <https://app.netlify.com>, click your avatar
 (top right) → **User settings** → **Applications** → **Personal access
