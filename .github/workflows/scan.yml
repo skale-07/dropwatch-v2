@@ -45,6 +45,12 @@ jobs:
       ALERT_ALL_FALL_ROLES: ${{ vars.ALERT_ALL_FALL_ROLES || 'false' }}
       FIRST_RUN_LOOKBACK_HOURS: ${{ vars.FIRST_RUN_LOOKBACK_HOURS || '2' }}
       DROPWATCH_STATE_DIR: ${{ github.workspace }}/state
+      # Optional: publish the dashboard to Netlify after a live scan. Add
+      # NETLIFY_AUTH_TOKEN as a repository secret to switch it on; without it
+      # the step is skipped and the dashboard is still published to the
+      # dropwatch-state branch.
+      NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+      NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
 
     steps:
       - uses: actions/checkout@v4
@@ -132,15 +138,21 @@ jobs:
           python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('VACUUM'); c.close()" \
             state/dropwatch.sqlite3
           gzip -9 -c state/dropwatch.sqlite3 > "$tmp/dropwatch.sqlite3.gz"
-          cp -r frontend/. "$tmp/site"
-          touch "$tmp/site/.nojekyll"
+          # The dashboard goes in docs/ and the database stays at the branch
+          # root, so a host publishing docs/ (Netlify, or GitHub Pages with
+          # "/docs") serves the page and never the state database.
+          cp -r frontend/. "$tmp/docs"
+          touch "$tmp/docs/.nojekyll"
+          printf '[build]\n  publish = "docs"\n  command = ""\n' > "$tmp/netlify.toml"
           git config user.name "dropwatch"
           git config user.email "dropwatch@users.noreply.github.com"
           git checkout --orphan dropwatch-state
           git rm -rq --cached . 2>/dev/null || true
           find . -maxdepth 1 -mindepth 1 -not -name .git -exec rm -rf {} +
           cp "$tmp/dropwatch.sqlite3.gz" .
-          cp -r "$tmp/site/." .
+          cp "$tmp/netlify.toml" .
+          mkdir -p docs
+          cp -r "$tmp/docs/." docs/
           git add -A
           git commit -q -m "state: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           for attempt in 1 2 3 4; do
@@ -148,6 +160,16 @@ jobs:
             sleep $((attempt * 5))
           done
           du -sh .git 2>/dev/null || true
+
+      - name: Deploy the dashboard to Netlify
+        if: ${{ success() && (inputs.live == true || env.DROPWATCH_LIVE == 'true') && env.NETLIFY_AUTH_TOKEN != '' && env.NETLIFY_SITE_ID != '' }}
+        run: |
+          npx -y netlify-cli@latest deploy \
+            --prod \
+            --dir frontend \
+            --site "$NETLIFY_SITE_ID" \
+            --message "dropwatch scan $(date -u +%Y-%m-%dT%H:%MZ)" \
+            --no-build
 
       - name: Upload the scan report
         if: always()

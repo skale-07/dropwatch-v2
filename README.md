@@ -169,9 +169,26 @@ python -m dropwatch export
 cd frontend && python3 -m http.server 8011   # then open http://localhost:8011
 ```
 
-To publish: enable GitHub Pages on the `dropwatch-state` branch (root). The
-hourly live run pushes the page and the dataset there. Set `DASHBOARD_URL` to
-the resulting URL so alerts link to it.
+The hourly live run publishes the page and the dataset to the
+`dropwatch-state` branch, under `docs/`; the state database stays at the
+branch root, so a host that serves `docs/` never serves the database.
+
+To publish it:
+
+* **Netlify, pushed by the workflow** (no repository link needed): create a
+  personal access token in Netlify → User settings → Applications, add it as
+  the repository secret `NETLIFY_AUTH_TOKEN`, and add the site's API ID as the
+  repository variable `NETLIFY_SITE_ID`. Each live run then deploys
+  `frontend/` to that site. Without both, the step is skipped.
+* **Netlify, linked to the branch**: New site → import from GitHub → pick this
+  repository → production branch `dropwatch-state`. The generated
+  `netlify.toml` already sets `publish = "docs"` with no build command.
+* **GitHub Pages**: Settings → Pages → branch `dropwatch-state`, folder
+  `/docs`. Pages on a private repository requires a paid plan.
+
+Either way, set `DASHBOARD_URL` to the resulting URL so alerts link to it.
+Anyone with the URL can read the page, so treat it as public; it contains
+public job listings only.
 
 It offers counters (active, Fall 2027, Summer 2027, priority employers, new in
 24h, last successful collection, feed health), filters (term, employer,

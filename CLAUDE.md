@@ -142,8 +142,10 @@ re-announcement. Don't, unless you bump the schema and say so in the PR.
 * **Workflow edits**: keep the `dropwatch-scan` concurrency group, the cache
   restore/save pair, the state-branch fallback, and dry-run-by-default for
   scheduled runs. The state branch is published as a single force-pushed
-  commit of `dropwatch.sqlite3.gz` plus the dashboard; do not make it append,
-  or the repository grows by the database's size every hour.
+  commit: `dropwatch.sqlite3.gz` and `netlify.toml` at the root, the dashboard
+  under `docs/`. Do not make it append, or the repository grows by the
+  database's size every hour, and do not move the dashboard to the root, or
+  the host would serve the state database too.
 
 ## Known limits
 
