@@ -199,6 +199,15 @@ repository 24 times a day. It holds generated state only.
 If both are lost, the next run re-seeds: it repopulates the dashboard and
 alerts on nothing.
 
+## The job lists
+
+`JOBS.md` is the aggregator: every active listing from all ten sources,
+deduplicated, grouped by cycle, newest first, with priority employers in bold.
+`JOBS-ALL.md` holds everything active, for searching. Both are rewritten by
+each live run and committed only when the listings actually change, so the
+history records drops rather than timestamps. GitHub renders them, so no host
+and no browser build step is involved.
+
 ## Dashboard
 
 `frontend/` is a static page — no build step, no framework, no CDN. It reads

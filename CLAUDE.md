@@ -146,6 +146,10 @@ re-announcement. Don't, unless you bump the schema and say so in the PR.
   description beats structured metadata beats title beats section beats the
   repository's cycle. An unresolved cycle goes to `pending_review`, never to
   an alert.
+* **The job lists**: `JOBS.md` and `JOBS-ALL.md` are generated; never edit
+  them by hand. The workflow commits them only when the listings changed, not
+  when the "Updated" line did — an hourly commit that says nothing is worse
+  than no commit.
 * **Before any commit**: `python -m pytest` and `python -m dropwatch scan
   --dry-run` must both pass. Do not commit `state/` or `frontend/data/`.
 * **Workflow edits**: keep the `dropwatch-scan` concurrency group, the cache
