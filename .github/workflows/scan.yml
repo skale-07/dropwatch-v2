@@ -132,15 +132,21 @@ jobs:
           python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('VACUUM'); c.close()" \
             state/dropwatch.sqlite3
           gzip -9 -c state/dropwatch.sqlite3 > "$tmp/dropwatch.sqlite3.gz"
-          cp -r frontend/. "$tmp/site"
-          touch "$tmp/site/.nojekyll"
+          # The dashboard goes in docs/ and the database stays at the branch
+          # root, so a host publishing docs/ (Netlify, or GitHub Pages with
+          # "/docs") serves the page and never the state database.
+          cp -r frontend/. "$tmp/docs"
+          touch "$tmp/docs/.nojekyll"
+          printf '[build]\n  publish = "docs"\n  command = ""\n' > "$tmp/netlify.toml"
           git config user.name "dropwatch"
           git config user.email "dropwatch@users.noreply.github.com"
           git checkout --orphan dropwatch-state
           git rm -rq --cached . 2>/dev/null || true
           find . -maxdepth 1 -mindepth 1 -not -name .git -exec rm -rf {} +
           cp "$tmp/dropwatch.sqlite3.gz" .
-          cp -r "$tmp/site/." .
+          cp "$tmp/netlify.toml" .
+          mkdir -p docs
+          cp -r "$tmp/docs/." docs/
           git add -A
           git commit -q -m "state: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           for attempt in 1 2 3 4; do
