@@ -77,8 +77,14 @@ jobs:
         run: |
           mkdir -p state
           if git fetch --depth 1 origin dropwatch-state 2>/dev/null; then
-            git show FETCH_HEAD:dropwatch.sqlite3 > state/dropwatch.sqlite3 || true
-            echo "restored the state database from the dropwatch-state branch"
+            if git show FETCH_HEAD:dropwatch.sqlite3.gz > state/db.gz 2>/dev/null; then
+              gunzip -c state/db.gz > state/dropwatch.sqlite3
+              rm -f state/db.gz
+              echo "restored the state database from the dropwatch-state branch"
+            else
+              rm -f state/db.gz
+              echo "state branch carries no database; this run seeds baselines"
+            fi
           else
             echo "no stored state; this run will seed baselines and alert nothing"
           fi
@@ -115,27 +121,33 @@ jobs:
         run: |
           set -euo pipefail
           test -f state/dropwatch.sqlite3 || exit 0
-          # The branch carries the state database and a ready-to-serve copy
-          # of the dashboard, so GitHub Pages can publish it directly.
+          # The branch carries the state database and a ready-to-serve copy of
+          # the dashboard, so GitHub Pages can publish it directly. The
+          # database is compacted and gzipped (roughly 20 MB -> 3 MB) and the
+          # branch is rewritten as a single commit every run: an hourly job
+          # that appended would add a fresh multi-megabyte blob to the
+          # repository 24 times a day. The branch holds generated state only,
+          # never anyone's work, so it is safe to rewrite.
           tmp=$(mktemp -d)
-          cp state/dropwatch.sqlite3 "$tmp/dropwatch.sqlite3"
+          python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('VACUUM'); c.close()" \
+            state/dropwatch.sqlite3
+          gzip -9 -c state/dropwatch.sqlite3 > "$tmp/dropwatch.sqlite3.gz"
           cp -r frontend/. "$tmp/site"
           touch "$tmp/site/.nojekyll"
           git config user.name "dropwatch"
           git config user.email "dropwatch@users.noreply.github.com"
-          git fetch --depth 1 origin dropwatch-state 2>/dev/null \
-            && git checkout -B dropwatch-state FETCH_HEAD \
-            || git checkout --orphan dropwatch-state
+          git checkout --orphan dropwatch-state
           git rm -rq --cached . 2>/dev/null || true
           find . -maxdepth 1 -mindepth 1 -not -name .git -exec rm -rf {} +
-          cp "$tmp/dropwatch.sqlite3" .
+          cp "$tmp/dropwatch.sqlite3.gz" .
           cp -r "$tmp/site/." .
           git add -A
-          git commit -m "state: $(date -u +%Y-%m-%dT%H:%M:%SZ)" || exit 0
+          git commit -q -m "state: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           for attempt in 1 2 3 4; do
-            git push origin dropwatch-state && break
+            git push --force origin dropwatch-state && break
             sleep $((attempt * 5))
           done
+          du -sh .git 2>/dev/null || true
 
       - name: Upload the scan report
         if: always()
