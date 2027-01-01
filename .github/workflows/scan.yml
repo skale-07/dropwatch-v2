@@ -166,6 +166,18 @@ jobs:
           path: state
           key: dropwatch-state-${{ github.run_id }}
 
+      - name: Deploy the dashboard to Netlify
+        if: ${{ success() && steps.mode.outputs.live == 'true' && env.NETLIFY_AUTH_TOKEN != '' && env.NETLIFY_SITE_ID != '' }}
+        run: |
+          # Runs before the state push, which rewrites the working tree into
+          # the orphan branch and so removes frontend/ from the checkout.
+          npx -y netlify-cli@latest deploy \
+            --prod \
+            --dir frontend \
+            --site "$NETLIFY_SITE_ID" \
+            --message "dropwatch scan $(date -u +%Y-%m-%dT%H:%MZ)" \
+            --no-build
+
       - name: Push the state database and dataset
         if: ${{ success() && steps.mode.outputs.live == 'true' }}
         run: |
@@ -204,16 +216,6 @@ jobs:
             sleep $((attempt * 5))
           done
           du -sh .git 2>/dev/null || true
-
-      - name: Deploy the dashboard to Netlify
-        if: ${{ success() && steps.mode.outputs.live == 'true' && env.NETLIFY_AUTH_TOKEN != '' && env.NETLIFY_SITE_ID != '' }}
-        run: |
-          npx -y netlify-cli@latest deploy \
-            --prod \
-            --dir frontend \
-            --site "$NETLIFY_SITE_ID" \
-            --message "dropwatch scan $(date -u +%Y-%m-%dT%H:%MZ)" \
-            --no-build
 
       - name: Upload the scan report
         if: always()

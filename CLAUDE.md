@@ -149,7 +149,9 @@ re-announcement. Don't, unless you bump the schema and say so in the PR.
   restore/save pair, the state-branch fallback, and dry-run-by-default for
   scheduled runs. The state branch is published as a single force-pushed
   commit: `dropwatch.sqlite3.gz` and `netlify.toml` at the root, the dashboard
-  under `docs/`. Do not make it append, or the repository grows by the
+  under `docs/`. That step rewrites the working tree into an orphan branch, so
+  it removes `frontend/` from the checkout: any step that reads the repository
+  must run before it. Do not make it append, or the repository grows by the
   database's size every hour, and do not move the dashboard to the root, or
   the host would serve the state database too.
 
