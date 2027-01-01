@@ -144,7 +144,33 @@ processed twice.
 
 Scheduled runs stay in dry-run mode until you set the repository variable
 `DROPWATCH_LIVE=true`. A manual run can request live delivery from the
-workflow dispatch form. The workflow holds a `dropwatch-scan` concurrency
+workflow dispatch form.
+
+Every run writes its mode to the run summary: **LIVE** or **DRY RUN**, and a
+dry run prints the value `DROPWATCH_LIVE` actually held, so a missing or
+misplaced setting is visible in the run itself rather than inferred from a
+missing alert. The value is read case-insensitively and may be `true`, `1`,
+`yes` or `on`.
+
+### Settings this repository reads
+
+| Where | Name | Value |
+| --- | --- | --- |
+| Secrets | `TELEGRAM_BOT_TOKEN` | from [@BotFather](https://t.me/BotFather) |
+| Secrets | `TELEGRAM_CHAT_ID` | your numeric chat id |
+| Secrets | `NETLIFY_AUTH_TOKEN` | optional; see below |
+| Variables | `DROPWATCH_LIVE` | `true` to deliver alerts on schedule |
+| Variables | `NETLIFY_SITE_ID` | optional; the site's API ID |
+
+Both tabs live under **Settings → Secrets and variables → Actions**. A
+variable put in the Secrets tab is *not* readable as `vars.*`, so the run
+stays in dry-run mode; the run summary is what tells you.
+
+To create a Netlify token: open <https://app.netlify.com>, click your avatar
+(top right) → **User settings** → **Applications** → **Personal access
+tokens** → **New access token**, name it (for example `dropwatch-ci`), choose
+an expiry, then copy the value — Netlify shows it once. The site's API ID is
+on the site's **Project configuration** page, under **Site information**. The workflow holds a `dropwatch-scan` concurrency
 group, so two runs never overlap; the scanner additionally takes a lease-based
 lock in SQLite, so a second process on the same database exits rather than
 double-processing.
