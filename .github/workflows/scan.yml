@@ -52,7 +52,10 @@ jobs:
       # the step is skipped and the dashboard is still published to the
       # dropwatch-state branch.
       NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-      NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID || secrets.NETLIFY_SITE_ID }}
+      # A Netlify site id identifies a site; it authorises nothing (deploying
+      # needs the token), so it is committed rather than configured. A
+      # variable or secret of the same name overrides it.
+      NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID || secrets.NETLIFY_SITE_ID || '90bdc427-7e35-4efd-8333-62bc22d675cd' }}
 
     steps:
       - uses: actions/checkout@v4
