@@ -27,6 +27,7 @@ from typing import Sequence
 from . import __version__
 from .config import ConfigError, Settings, load_settings
 from .export import write_dataset
+from .markdown_export import write_markdown
 from .github_client import TransportError, build_client
 from .http import HttpClient
 from .models import Term
@@ -380,6 +381,17 @@ def cmd_test_notification(args: argparse.Namespace, settings: Settings) -> int:
 
 def cmd_export(args: argparse.Namespace, settings: Settings) -> int:
     with _storage(settings) as storage:
+        if args.markdown:
+            export = write_markdown(
+                storage,
+                directory=Path(args.output) if args.output else Path("."),
+                dashboard_url=settings.dashboard_url,
+            )
+            print(
+                f"{export.jobs} listings written to {export.path} and JOBS-ALL.md "
+                f"({export.bytes_written / 1024:.0f} KiB)"
+            )
+            return EXIT_OK
         dataset = write_dataset(
             settings, storage, directory=Path(args.output) if args.output else None
         )
@@ -536,6 +548,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     export = sub.add_parser("export", help="rebuild the dashboard dataset")
     export.add_argument("--output", help="output directory (default: frontend/data)")
+    export.add_argument(
+        "--markdown",
+        action="store_true",
+        help="write JOBS.md and JOBS-ALL.md instead (readable on GitHub)",
+    )
     export.set_defaults(func=cmd_export)
 
     jobs = sub.add_parser("jobs", help="list stored jobs")
