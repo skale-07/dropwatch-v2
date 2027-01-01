@@ -36,7 +36,9 @@ jobs:
       # Scheduled runs stay in dry-run mode until the repository variable
       # DROPWATCH_LIVE is set to "true". A manual run can request live
       # delivery explicitly.
-      DROPWATCH_LIVE: ${{ vars.DROPWATCH_LIVE }}
+      # Read from either tab: a value put in Secrets instead of Variables is
+      # invisible to vars.*, and the failure looks exactly like a normal run.
+      DROPWATCH_LIVE: ${{ vars.DROPWATCH_LIVE || secrets.DROPWATCH_LIVE }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -50,7 +52,7 @@ jobs:
       # the step is skipped and the dashboard is still published to the
       # dropwatch-state branch.
       NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-      NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
+      NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID || secrets.NETLIFY_SITE_ID }}
 
     steps:
       - uses: actions/checkout@v4
@@ -120,8 +122,18 @@ jobs:
             echo "::warning title=dropwatch is not live::DROPWATCH_LIVE reads '${raw:-<unset>}'; no alerts will be delivered"
           fi
           if [ "$requested" = "true" ] || [ "$enabled" = "yes" ]; then
-            if [ -z "${NETLIFY_AUTH_TOKEN:-}" ] || [ -z "${NETLIFY_SITE_ID:-}" ]; then
-              echo "::notice title=dashboard deploy skipped::set the NETLIFY_AUTH_TOKEN secret and the NETLIFY_SITE_ID variable to publish the dashboard each run"
+            missing=""
+            [ -z "${NETLIFY_AUTH_TOKEN:-}" ] && missing="NETLIFY_AUTH_TOKEN"
+            if [ -z "${NETLIFY_SITE_ID:-}" ]; then
+              missing="${missing:+$missing and }NETLIFY_SITE_ID"
+            fi
+            if [ -n "$missing" ]; then
+              echo "::notice title=dashboard deploy skipped::$missing is empty in this run; the dashboard was published to the dropwatch-state branch only"
+              {
+                echo ""
+                echo "Dashboard deploy skipped: **$missing** is empty in this run."
+                echo "Either tab works, but the name must match exactly."
+              } >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
 
