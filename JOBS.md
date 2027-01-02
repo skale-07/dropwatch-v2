@@ -2,11 +2,11 @@
 
 Every listing below was collected from 10 public tracker repositories, deduplicated by requisition id and apply link, and filtered to technical internships in the United States.
 
-Updated 2027-01-02 03:40 UTC. **Bold** employers are on the priority list.
+Updated 2027-01-02 10:55 UTC. **Bold** employers are on the priority list.
 
-2743 active listings in total; [all of them are in JOBS-ALL.md](JOBS-ALL.md).
+2662 active listings in total; [all of them are in JOBS-ALL.md](JOBS-ALL.md).
 
-## Fall 2027 (62)
+## Fall 2027 (58)
 
 | Company | Role | Location | Term | Posted | Apply |
 | --- | --- | --- | --- | --- | --- |
@@ -55,15 +55,11 @@ Updated 2027-01-02 03:40 UTC. **Bold** employers are on the priority list.
 | VT Industries | Software QA Intern | Holstein, IA | Fall 2027 | 2026-09-22 | [Apply](https://go.vansh.nyc/1Yo) |
 | **Amazon** | Data Engineer Internship - 2027 (US) | Seattle, Washington, USA, Seattle, WA | Fall 2027 | 2026-09-18 | [Apply](https://amazon.jobs/en/jobs/10553907/data-engineer-internship-2027-us) |
 | **Amazon** | Software Development Engineer Intern - Summer 2027 - USA | Seattle, WA, Seattle, Washington, USA +2 | Fall 2027 | 2026-09-17 | [Apply](https://amazon.jobs/jobs/10552937/apply) |
-| RTX | Software Engineer Co-op | Cedar Rapids, IA | Fall 2027 | 2026-09-08 | [Apply](https://globalhr.wd5.myworkdayjobs.com/rec_rtx_ext_gateway/job/US-IA-CEDAR-RAPIDS-182--1100-Cimmie-Ave-Ne--BLDG-182/Software-Engineer-Co-op--Summer-Fall-2027----Onsite_01871347) |
 | **Amazon** | Software Development Engineer Intern/Co-Op - ROBOTICS - 2027 | North Reading, MA, North Reading, Massachusetts, USA +9 | Fall 2027 | 2026-09-04 | [Apply](https://amazon.jobs/jobs/10529525/apply) |
 | Skyworks-CA-92617/1424302600/?ats=successfactors) | Data Engineering Co-op | United States | Fall 2027 | 2026-08-28 | [Apply](https://careers.skyworksinc.com/job/Irvine-Data-Engineering-SummerFall-Co-Op-(June-Dec-'27) |
-| ByteDance | Software Engineer Intern - CIS Knowledge Bank | San Jose, CA | Fall 2027 | 2026-08-21 | [Apply](https://jobs.bytedance.com/en/position/7675345626188335365/detail) |
 | Millennium | Applied AI Engineer Intern | New York, NY | Fall 2027 | 2026-08-21 | [Apply](https://go.vansh.nyc/7h) |
 | Verition Fund Management LLC | Software Engineer Intern | Remote | Fall 2027 | 2026-08-21 | [Apply](https://go.vansh.nyc/7e) |
 | TikTok | Software Engineer Intern, Recommendation Architecture, Feeds Infrastructure | San Jose, CA | Fall 2027 | 2026-08-20 | [Apply](https://lifeattiktok.com/search/7672934842451577141) |
-| TikTok | Software Engineer Intern - TikTok Search Data Infrastructure | San Jose, CA | Fall 2027 | 2026-08-18 | [Apply](https://lifeattiktok.com/search/7675129440242010421) |
-| ByteDance | Software Engineer Intern - Global Payment - Compliance | San Jose, CA | Fall 2027 | 2026-08-06 | [Apply](https://jobs.bytedance.com/en/position/7669774721406208261/detail) |
 | GRITT ROBOTICS INC | ML & Cloud Infrastructure Engineer Intern | South San Francisco, CA | Fall 2027 | 2026-07-27 | [Apply](https://go.vansh.nyc/54) |
 | **Palantir** | Software Engineer Intern | Denver, CO | Fall 2027 | 2026-07-24 | [Apply](https://go.vansh.nyc/4m) |
 | **Palantir** | Software Engineer Intern, Defense Tech | New York, NY | Fall 2027 | 2026-07-24 | [Apply](https://go.vansh.nyc/4p) |
@@ -73,7 +69,7 @@ Updated 2027-01-02 03:40 UTC. **Bold** employers are on the priority list.
 | **Palantir** | Software Engineer Intern, Production Infrastructure | New York, NY | Fall 2027 | 2026-07-24 | [Apply](https://go.vansh.nyc/4s) |
 | **Palantir** | Software Engineer, Internship - Privacy & Civil Liberties Engineering | New York, NY (Hybrid), NYC | Fall 2027 | 2026-06-29 | [Apply](https://jobs.lever.co/palantir/09846827-b931-4a9f-bd64-c3bb8860187b) |
 
-## Summer 2027 (1605)
+## Summer 2027 (1601)
 
 | Company | Role | Location | Term | Posted | Apply |
 | --- | --- | --- | --- | --- | --- |
@@ -149,6 +145,7 @@ Updated 2027-01-02 03:40 UTC. **Bold** employers are on the priority list.
 | Impulse Space | Enterprise Software Engineering Intern (Summer 2027) | Redondo Beach | Summer 2027 | 2027-01-01 | [Apply](https://impulsespace.pinpointhq.com/en/postings/66981a77-8e79-4050-9818-4ed4209c5579) |
 | ITW | Software Development Intern- Summer 2027 | Remote - Florida, USA, Remote (Remote FL - Job Posting Location Only) | Summer 2027 | 2027-01-01 | [Apply](https://itw.wd5.myworkdayjobs.com/en-US/external/job/Remote-FL---Job-Posting-Location-Only/Software-Development-Intern--Summer-2027_JR11781) |
 | Lawrence Livermore National Laboratory | Computing Undergraduate Student Intern: DevOps Internship Program - Summer 2027 | Livermore, CA, United States (Hybrid) | Summer 2027 | 2027-01-01 | [Apply](https://jobs.smartrecruiters.com/LLNL/3743990016985486-computing-undergraduate-student-intern-devops-internship-program-summer-2027) |
+| LED FastStart | GDIT Summer Internship Program - Summer 2027 AI/ML Software Development and Engineering Internship | Bossier City, LA | Summer 2027 | 2027-01-01 | [Apply](https://opportunities.ledfaststart.com/global/en/job/RQ233023) |
 | Lucid Motors | Intern - Motor Control Software Development and Validation Engineer - Summer 2027 | Newark, CA | Summer 2027 | 2027-01-01 | [Apply](https://lucidmotors.com/careers/search/5290947007?gh_jid=5290947007) |
 | Lucid Motors | Intern - Software Engineer - SDET - Summer 2027 | Newark, CA | Summer 2027 | 2027-01-01 | [Apply](https://lucidmotors.com/careers/search/5290911007?gh_jid=5290911007) |
 | Lunar Outpost | DevOps Intern - Summer 2027 | Golden, CO, Golden, Colorado, United States | Summer 2027 | 2027-01-01 | [Apply](https://lunaroutpost.bamboohr.com/careers/420) |
@@ -1332,7 +1329,7 @@ Updated 2027-01-02 03:40 UTC. **Bold** employers are on the priority list.
 | Anduril | Systems Engineer Intern | 5 locations Boston, MA Costa Mesa, CA Fort Collins +2 | Summer 2027 | 2026-10-06 | [Apply](https://go.vansh.nyc/g5) |
 | Courier Health | Software Engineering Intern - Summer 2027 | New York City, NY, NYC, New York, New York +1 | Summer 2027 | 2026-10-06 | [Apply](https://job-boards.greenhouse.io/courierhealth/jobs/5258913007) |
 | Leidos | Software Engineer Intern | Arlington, VA | Summer 2027 | 2026-10-06 | [Apply](https://leidos.wd5.myworkdayjobs.com/External/job/Arlington-VA/Software-Engineer-Intern_R-00193933) |
-| Pure Storage | Software Engineer Intern | Santa Clara, CA | Summer 2027 | 2026-10-06 | [Apply](https://job-boards.greenhouse.io/purestorage/jobs/8249749) |
+| Pure Storage | Software Engineer Intern | Santa Clara, CA, Santa Clara, California | Summer 2027 | 2026-10-06 | [Apply](https://job-boards.greenhouse.io/purestorage/jobs/8249749) |
 | Solidigm | AI Software Engineer Intern | San Jose, CA | Summer 2027 | 2026-10-06 | [Apply](https://go.vansh.nyc/1Na) |
 | Veterans United Home Loans | Software Engineer Intern | Remote United States | Summer 2027 | 2026-10-06 | [Apply](https://go.vansh.nyc/g4) |
 | Atlassian | Data Engineer Intern | Seattle, WA | Summer 2027 | 2026-10-05 | [Apply](https://campus-americas.icims.com/jobs/26272/data-engineer-intern%2c-2027-summer-u.s./job) |
@@ -1546,9 +1543,6 @@ Updated 2027-01-02 03:40 UTC. **Bold** employers are on the priority list.
 | Millennium | Applied AI Engineer Intern | Miami, FL | Summer 2027 | 2026-08-21 | [Apply](https://go.vansh.nyc/7f) |
 | **Notion** | Software Engineer Intern | San Francisco, CA New York, NY | Summer 2027 | 2026-08-21 | [Apply](https://go.vansh.nyc/7s) |
 | TikTok | Machine Learning Engineer Intern | Seattle, WA | Summer 2027 | 2026-08-20 | [Apply](https://lifeattiktok.com/search/7675847556668295429) |
-| TikTok | Software Engineer Intern - Recommendation Architecture - Feeds Infrastructure | Seattle, WA | Summer 2027 | 2026-08-20 | [Apply](https://lifeattiktok.com/search/7672926068681951493) |
-| TikTok | Software Engineer Intern - Recommendation Infra - Performance Efficiency | San Jose, CA | Summer 2027 | 2026-08-20 | [Apply](https://lifeattiktok.com/search/7675159726676101381) |
-| TikTok | Software Engineer Intern - TikTok Search Architecture | San Jose, CA | Summer 2027 | 2026-08-20 | [Apply](https://lifeattiktok.com/search/7675517686256863541) |
 | **NVIDIA** | NVIDIA 2027 Internships: Deep Learning Computer Architecture | US, CA, Santa Clara, Santa Clara, CA | Summer 2027 | 2026-08-19 | [Apply](https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite/job/US-CA-Santa-Clara/NVIDIA-2027-Internships--Deep-Learning-Computer-Architecture_JR2023491) |
 | **NVIDIA** | NVIDIA 2027 Internships: Software Engineering | US, CA, Santa Clara, Canada +1 | Summer 2027 | 2026-08-19 | [Apply](https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite/job/US-CA-Santa-Clara/NVIDIA-2027-Internships--Software-Engineering_JR2023495) |
 | TikTok | Machine Learning MLOps Intern - Global Site Reliability Engineering | San Jose, CA | Summer 2027 | 2026-08-19 | [Apply](https://lifeattiktok.com/search/7670875283026053381) |
@@ -1575,7 +1569,6 @@ Updated 2027-01-02 03:40 UTC. **Bold** employers are on the priority list.
 | LPL Financial Holdings | Data Engineer Intern - Data | Austin, TX, Fort Mill, SC, Charlotte, NC | Summer 2027 | 2026-08-10 | [Apply](https://lplfinancial.wd1.myworkdayjobs.com/university/job/Fort-MillCharlotte/Summer-Intern-2027---Data_R-052914) |
 | LPL Financial Holdings | Software Engineer Intern | Austin, TX, Fort Mill, SC, Charlotte, NC | Summer 2027 | 2026-08-10 | [Apply](https://lplfinancial.wd1.myworkdayjobs.com/university/job/Fort-MillCharlotte/Summer-Intern-2027--Software-Engineer_R-052921) |
 | TikTok | Data Engineer Intern, Monetization Data | San Jose, CA | Summer 2027 | 2026-08-10 | [Apply](https://lifeattiktok.com/search/7671232204182276405) |
-| TikTok | Software Engineer Intern - Global E-commerce-Search | Seattle, WA | Summer 2027 | 2026-08-10 | [Apply](https://lifeattiktok.com/search/7670839727059339525) |
 | ByteDance | Software Development Engineer Intern, Network Automation | San Jose, CA | Summer 2027 | 2026-08-08 | [Apply](https://jobs.bytedance.com/en/position/7671147251943213317/detail) |
 | ByteDance | Network Software Engineer Intern - Network Observation | San Jose, CA | Summer 2027 | 2026-08-07 | [Apply](https://jobs.bytedance.com/en/position/7670772641439041797/detail) |
 | ByteDance | Network Software Engineer Intern - Network Switch | San Jose, CA | Summer 2027 | 2026-08-07 | [Apply](https://jobs.bytedance.com/en/position/7670778018960542005/detail) |
@@ -1640,7 +1633,6 @@ Updated 2027-01-02 03:40 UTC. **Bold** employers are on the priority list.
 | DRW | Platform Engineer Intern | Chicago, IL | Summer 2027 | 2026-07-31 | [Apply](https://go.vansh.nyc/5p) |
 | DRW | Software Developer Intern | Chicago, IL | Summer 2027 | 2026-07-31 | [Apply](https://go.vansh.nyc/5t) |
 | DRW | Software Developer Intern | Montréal | Summer 2027 | 2026-07-31 | [Apply](https://go.vansh.nyc/5s) |
-| Heliux | Software Engineer Intern | SF, San Francisco, CA (HQ) | Summer 2027 | 2026-07-31 | [Apply](https://jobs.ashbyhq.com/heliux/ff2b6f4b-00d0-4afe-b4f5-2dbf443409ef/application?embed=true) |
 | Appian | Information Security Engineer Intern | McLean, VA | Summer 2027 | 2026-07-27 | [Apply](https://go.vansh.nyc/56) |
 | Chicago Trading Company | Software Engineer Intern | Chicago, IL | Summer 2027 | 2026-07-27 | [Apply](https://job-boards.greenhouse.io/chicagotradingcampus/jobs/4716932005) |
 | Five Rings | Software Developer Intern | New York, NY | Summer 2027 | 2026-07-24 | [Apply](https://go.vansh.nyc/3y) |
