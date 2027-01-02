@@ -2,9 +2,9 @@
 
 Every listing below was collected from 10 public tracker repositories, deduplicated by requisition id and apply link, and filtered to technical internships in the United States.
 
-Updated 2027-01-01 21:41 UTC. **Bold** employers are on the priority list.
+Updated 2027-01-02 03:40 UTC. **Bold** employers are on the priority list.
 
-2736 active listings in total; [all of them are in JOBS-ALL.md](JOBS-ALL.md).
+2743 active listings in total; [all of them are in JOBS-ALL.md](JOBS-ALL.md).
 
 ## Fall 2027 (62)
 
@@ -73,7 +73,7 @@ Updated 2027-01-01 21:41 UTC. **Bold** employers are on the priority list.
 | **Palantir** | Software Engineer Intern, Production Infrastructure | New York, NY | Fall 2027 | 2026-07-24 | [Apply](https://go.vansh.nyc/4s) |
 | **Palantir** | Software Engineer, Internship - Privacy & Civil Liberties Engineering | New York, NY (Hybrid), NYC | Fall 2027 | 2026-06-29 | [Apply](https://jobs.lever.co/palantir/09846827-b931-4a9f-bd64-c3bb8860187b) |
 
-## Summer 2027 (1606)
+## Summer 2027 (1605)
 
 | Company | Role | Location | Term | Posted | Apply |
 | --- | --- | --- | --- | --- | --- |
@@ -1297,7 +1297,6 @@ Updated 2027-01-01 21:41 UTC. **Bold** employers are on the priority list.
 | AtkinsRéalis | Software Developer Intern - Summer 2027 | US.CO.Denver | Summer 2027 | 2026-10-12 | [Apply](https://slihrms.wd3.myworkdayjobs.com/careers/job/USCODenver/Software-Developer-Intern---Summer-2027_R-161580-1) |
 | Hex Technologies | AI Engineer Intern | San Francisco, CA | Summer 2027 | 2026-10-12 | [Apply](https://go.vansh.nyc/ge) |
 | Nissan Global | Financial AI Engineer Intern | Franklin, TN | Summer 2027 | 2026-10-12 | [Apply](https://alliance.wd3.myworkdayjobs.com/en-US/nissanjobs/job/Franklin-Tennessee---United-States-of-America/Financial-AI-Engineering-Intern---Summer-2027---Franklin--TN_R00214241) |
-| Zipline | Firmware Engineer Intern | South SF, South San Francisco, CA | Summer 2027 | 2026-10-10 | [Apply](https://zipline.com/open-roles/8020865003?gh_jid=8020865003) |
 | Aptiv | Linux Software Development Intern | San Antonio, TX | Summer 2027 | 2026-10-09 | [Apply](https://go.vansh.nyc/1nz) |
 | Arcesium | Infrastructure Engineer Intern | New York, NY | Summer 2027 | 2026-10-09 | [Apply](https://go.vansh.nyc/ga) |
 | **Coinbase** | Forward Deployed Engineer Intern - HR Technology | NYC | Summer 2027 | 2026-10-09 | [Apply](https://boards.greenhouse.io/embed/job_app?token=8175510) |
