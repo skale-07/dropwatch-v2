@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dropwatch — 2027 internship monitor</title>
+<meta name="description" content="Static dashboard over the Dropwatch internship dataset collected by the scheduled background scanner.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#jobs-table">Skip to job table</a>
+<div class="wrap">
+
+  <header class="masthead">
+    <div>
+      <h1>Dropwatch</h1>
+      <p class="tag">Fall&nbsp;2027 &amp; Summer&nbsp;2027 software engineering internships, aggregated by the scheduled background scanner.</p>
+    </div>
+    <div class="mast-actions">
+      <span class="stamp" id="generated-stamp">Loading dataset&hellip;</span>
+      <button type="button" id="refresh-btn" class="primary">Refresh</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden role="alert"></div>
+
+  <section aria-labelledby="overview-h">
+    <h2 id="overview-h" class="sr-only">Overview</h2>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="filters-h" id="filters-panel">
+    <div class="panel-head" id="filters-h">Filters</div>
+    <div class="filters">
+      <div class="field wide">
+        <label for="f-search">Search company, role or location</label>
+        <input type="search" id="f-search" placeholder="e.g. google backend new york" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="f-term">Term</label>
+        <select id="f-term">
+          <option value="">All terms</option>
+          <option value="fall_2027">Fall 2027</option>
+          <option value="summer_2027">Summer 2027</option>
+          <option value="unknown">Unknown</option>
+          <option value="other">Other / off-cycle</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-company">Employer</label>
+        <select id="f-company"><option value="">All employers</option></select>
+      </div>
+      <div class="field">
+        <label for="f-category">Category</label>
+        <select id="f-category"><option value="">All categories</option></select>
+      </div>
+      <div class="field">
+        <label for="f-location">Location contains</label>
+        <input type="text" id="f-location" placeholder="e.g. Seattle" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="f-elig">Undergraduate eligibility</label>
+        <select id="f-elig">
+          <option value="">Any eligibility</option>
+          <option value="eligible">Eligible</option>
+          <option value="likely_eligible">Likely eligible</option>
+          <option value="unknown">Unknown</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-discovered">Discovered within</label>
+        <select id="f-discovered">
+          <option value="">Any time</option>
+          <option value="1">Past 24 hours</option>
+          <option value="3">Past 3 days</option>
+          <option value="7">Past 7 days</option>
+          <option value="30">Past 30 days</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-status">Status</label>
+        <select id="f-status">
+          <option value="active">Active only</option>
+          <option value="closed">Closed only</option>
+          <option value="">Active and closed</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-repo">Source repository</label>
+        <select id="f-repo"><option value="">All repositories</option></select>
+      </div>
+      <div class="field">
+        <label for="f-sort">Sort</label>
+        <select id="f-sort">
+          <option value="default">Fall 2027 first</option>
+          <option value="company">Company</option>
+          <option value="title">Role</option>
+          <option value="first_seen">First discovered</option>
+          <option value="posted">Posted date</option>
+          <option value="source_count">Source count</option>
+          <option value="priority">Priority</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="checks">
+      <label class="check"><input type="checkbox" id="f-priority"> Priority employers only</label>
+      <label class="check"><input type="checkbox" id="f-dismissed"> Show dismissed</label>
+      <span class="chips" role="group" aria-label="Tracking quick filters">
+        <button type="button" class="chip" id="chip-saved" aria-pressed="false">Saved</button>
+        <button type="button" class="chip" id="chip-applied" aria-pressed="false">Applied</button>
+        <button type="button" class="chip" id="chip-interested" aria-pressed="false">Interested</button>
+      </span>
+    </div>
+
+    <div class="filter-foot">
+      <span><span class="count" id="result-count">0</span> matching listings</span>
+      <span>
+        <button type="button" id="export-btn">Export tracking as JSON</button>
+        <button type="button" id="reset-btn">Reset filters</button>
+      </span>
+    </div>
+  </section>
+
+  <div class="table-wrap">
+    <table id="jobs-table">
+      <caption id="table-caption">Matching internship listings. Use the column buttons to sort.</caption>
+      <thead>
+        <tr>
+          <th scope="col"><button type="button" class="sorter" data-sort="company">Company</button></th>
+          <th scope="col"><button type="button" class="sorter" data-sort="title">Role</button></th>
+          <th scope="col"><span class="plain">Location</span></th>
+          <th scope="col"><span class="plain">Term</span></th>
+          <th scope="col"><span class="plain">Category</span></th>
+          <th scope="col"><button type="button" class="sorter" data-sort="first_seen">First discovered</button></th>
+          <th scope="col"><span class="plain">Eligibility</span></th>
+          <th scope="col"><button type="button" class="sorter" data-sort="priority">Priority</button></th>
+          <th scope="col"><button type="button" class="sorter" data-sort="source_count">Sources</button></th>
+          <th scope="col"><span class="plain">Tracking</span></th>
+          <th scope="col"><span class="plain">Apply</span></th>
+        </tr>
+      </thead>
+      <tbody id="jobs-body"></tbody>
+    </table>
+    <div id="empty-state" class="empty" hidden>No listings match the current filters.</div>
+    <div class="more-bar" id="more-bar" hidden>
+      <span class="stamp" id="shown-count"></span>
+      <button type="button" id="more-btn">Load 100 more</button>
+    </div>
+  </div>
+
+  <details class="panel" id="feed-panel">
+    <summary>Feed health <span class="muted" id="feed-summary"></span></summary>
+    <div class="panel-body">
+      <table class="feed-table">
+        <caption class="sr-only">Per-feed collection status from the most recent scan</caption>
+        <thead>
+          <tr>
+            <th scope="col">Status</th>
+            <th scope="col">Repository</th>
+            <th scope="col">Path</th>
+            <th scope="col">Branch</th>
+            <th scope="col">Commit</th>
+            <th scope="col">Records</th>
+            <th scope="col">Last OK</th>
+            <th scope="col">Error</th>
+          </tr>
+        </thead>
+        <tbody id="feed-body"></tbody>
+      </table>
+    </div>
+  </details>
+
+  <footer class="note">
+    <p>The scheduled background runner is the authoritative collector: it fetches the source repositories, normalizes and deduplicates listings, and publishes <code>data/jobs.json</code>. This page only reads that published dataset &mdash; it never contacts GitHub or any employer site, and it re-fetches the dataset every 15 minutes while open.</p>
+  </footer>
+
+</div>
+<script src="app.js" defer></script>
+</body>
+</html>
